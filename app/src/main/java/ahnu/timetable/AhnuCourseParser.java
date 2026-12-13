@@ -1,0 +1,133 @@
+package ahnu.timetable;
+
+import java.text.Normalizer;
+import java.time.LocalDate;
+import java.util.*;
+import java.util.regex.*;
+
+/** 本地解析从安师大「全部课程」中读取的一整门课。输入不包含网页顶部的身份信息。 */
+public final class AhnuCourseParser {
+    private AhnuCourseParser() {}
+    private static final String NUM = "([一二三四五六七八九十0-9]{1,3})";
+    private static final String SEP = "[~∼〜—–-]";
+    private static final Pattern CODE = Pattern.compile("(?<![0-9])([0-9]{8})(?![0-9])");
+    private static final Pattern PLANNED = Pattern.compile("已安排课时 *\\( *(\\d+) *\\)");
+    private static final Pattern TOTAL = Pattern.compile("总课时 *\\( *(\\d+) *\\)");
+    // 一条安排必须以“周次 + 星期 + 节次”开头。班级间的分号不是排课分隔标记。
+    private static final Pattern SLOT = Pattern.compile(
+        "(?<![0-9])([0-9]{1,2})(?: *" + SEP + " *([0-9]{1,2}))? *周 *" +
+        "(?:\\(([单双])周?\\) *)?(?:周|星期) *([一二三四五六日天1-7]) *第? *" +
+        NUM + " *节(?: *" + SEP + " *第? *" + NUM + " *节)?");
+    private static final Pattern PLACE = Pattern.compile(
+        "^([^ ;]{1,16}校区) +(.+?) +([^ ;]+)$");
+
+    // A room number followed by 周老师 is not a teaching week. Only treat a
+    // one- or two-digit number and 周 as a fragment with a real week boundary.
+    private static final Pattern WEEK_FRAGMENT=Pattern.compile(
+        "(?<![0-9])[0-9]{1,2} *周(?= *($|[;:,(0-9]|(?:周|星期) *[一二三四五六日天1-7]))");
+    private static final Pattern LABELS=Pattern.compile("(?: *[\\[(【]? *(?:重修|免听) *[\\])】]?)+$");
+    public static final class Lesson {
+        public final int week, first, last;
+        public final LocalDate date;
+        public final String campus, room, teacher;
+        Lesson(int w, LocalDate d, int f, int l, String c, String r, String t) {
+            week=w; date=d; first=f; last=l; campus=c; room=r; teacher=t;
+        }
+    }
+
+    public static final class Course {
+        public final String title, code;
+        public final int totalHours, scheduledHours, segments;
+        public final boolean exempt,retake,online;
+        public final List<Lesson> lessons;
+        Course(String name, String id, int total, int scheduled, int n,
+                       boolean free, boolean repeat, boolean web, List<Lesson> rows) {
+            title=name; code=id; totalHours=total; scheduledHours=scheduled; segments=n;
+            exempt=free;retake=repeat;online=web; lessons=Collections.unmodifiableList(rows);
+        }
+        public boolean selectable(){return !exempt && !online;}
+        public String tags(){
+            return (retake?"  ·  重修":"")+(exempt?"  ·  免听":"")+(online?"  ·  网课":"");
+        }
+        public String hoursText(){
+            if(online)return "总计 "+totalHours+" 课时";
+            return totalHours==scheduledHours?scheduledHours+" 课时":
+                "总课时 "+totalHours+"，已安排 "+scheduledHours;
+        }
+    }
+
+    private static int hours(Pattern p, String s) {
+        Matcher m=p.matcher(s);
+        if (!m.find()) throw new IllegalArgumentException("缺少课时字段，请检查课程页面是否加载完成");
+        int result=Integer.parseInt(m.group(1));
+        if (m.find()) throw new IllegalArgumentException("一门课中出现多组课时，请检查课程分隔");
+        return result;
+    }
+
+    private static int number(String s) {
+        if (s.matches("[0-9]+")) return Integer.parseInt(s);
+        int n=Arrays.asList("零","一","二","三","四","五","六","七","八","九","十",
+                            "十一","十二","十三").indexOf(s);
+        if (n<1) throw new IllegalArgumentException("无法识别节次 " + s);
+        return n;
+    }
+
+    public static Course parse(String text, LocalDate monday) {
+        if (monday.getDayOfWeek().getValue()!=1) throw new IllegalArgumentException("请提供第一教学周的周一");
+        String s=Normalizer.normalize(text, Normalizer.Form.NFKC)
+                .replaceAll("[\\s\\p{Z}\\u200B\\uFEFF]+"," ").trim();
+        Matcher id=CODE.matcher(s);
+        if (!id.find() || id.start()==0) throw new IllegalArgumentException("缺少课程名称或八位课程代码");
+        String title=s.substring(0,id.start()).trim();
+        Matcher marks=LABELS.matcher(title);
+        String labels=marks.find()?marks.group():"";
+        boolean exempt=labels.contains("免听"),retake=labels.contains("重修");
+        if(!labels.isEmpty())title=title.substring(0,title.length()-labels.length()).trim();
+        if (title.isEmpty()) throw new IllegalArgumentException("课程名为空");
+        int total=hours(TOTAL,s);
+        int planned=PLANNED.matcher(s).find()?hours(PLANNED,s):0;
+        Matcher slot=SLOT.matcher(s);
+        List<MatchResult> blocks=new ArrayList<>();
+        while (slot.find()) blocks.add(slot.toMatchResult());
+        if(planned==0 && blocks.isEmpty()){
+            if(WEEK_FRAGMENT.matcher(s).find() || s.matches(".*(?:周|星期) *[一二三四五六日天] *第.*"))
+                throw new IllegalArgumentException("网页有上课信息但没有完整节次，请核对");
+            return new Course(title,id.group(1),total,0,0,exempt,retake,true,Collections.emptyList());
+        }
+        if (blocks.isEmpty()) throw new IllegalArgumentException("未识别到周次和节次");
+        String pre=s.substring(0,blocks.get(0).start());
+        if (WEEK_FRAGMENT.matcher(pre).find()) throw new IllegalArgumentException("排课开始位置有歧义");
+        List<Lesson> result=new ArrayList<>();
+        Set<String> taken=new HashSet<>();
+        int actual=0;
+        for (int i=0;i<blocks.size();i++) {
+            MatchResult b=blocks.get(i);
+            int end=i+1<blocks.size()?blocks.get(i+1).start():s.length();
+            String details=s.substring(b.end(),end).trim().replaceFirst(";+$","").trim();
+            details=details.replaceFirst("^([^ ;]{1,16}校区)(?=\\S)","$1 ")
+                .replaceFirst(" *\\([0-9]{5,10}\\) *$","").trim();
+            Matcher loc=PLACE.matcher(details);
+            if (!loc.matches() || details.contains(";") || WEEK_FRAGMENT.matcher(details).find())
+                throw new IllegalArgumentException("第 "+b.group(1)+(b.group(2)==null?"":"–"+b.group(2))+" 周，周"+b.group(4)+"的教室或教师未识别，未写入");
+            int from=Integer.parseInt(b.group(1));
+            int to=b.group(2)==null?from:Integer.parseInt(b.group(2));
+            int day=b.group(4).matches("[1-7]")?number(b.group(4))-1:
+                    "一二三四五六日".indexOf(b.group(4).replace('天','日'));
+            int first=number(b.group(5)),last=b.group(6)==null?first:number(b.group(6));
+            if (from<1 || to<from || to>53 || first<1 || last<first || last>13)
+                throw new IllegalArgumentException("周次或节次超出范围");
+            for (int w=from;w<=to;w++) {
+                if (("单".equals(b.group(3)) && w%2==0) || ("双".equals(b.group(3)) && w%2!=0)) continue;
+                LocalDate d=monday.plusWeeks(w-1).plusDays(day);
+                for (int p=first;p<=last;p++) {
+                    if (!taken.add(d+"/"+p)) throw new IllegalArgumentException("同一门课的排课段重复或重叠");
+                    actual++;
+                }
+                result.add(new Lesson(w,d,first,last,loc.group(1),loc.group(2).trim(),loc.group(3)));
+            }
+        }
+        if (planned>0 && actual!=planned) throw new IllegalArgumentException("解析出"+actual+"课时，教务显示已安排"+planned+"课时，请核对");
+        result.sort(Comparator.comparing((Lesson a)->a.date).thenComparingInt(a->a.first));
+        return new Course(title,id.group(1),total,actual,blocks.size(),exempt,retake,false,result);
+    }
+}

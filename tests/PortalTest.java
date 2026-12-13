@@ -1,0 +1,67 @@
+import ahnu.timetable.*;
+public class PortalTest {
+    static int count;
+    static void verify(boolean b){if(!b)throw new AssertionError("Portal check "+(count+1));count++;}
+    public static void main(String[] args) {
+        verify(Portal.allowed(Portal.STUDENT));
+        verify(Portal.allowed(Portal.DIRECT));
+        verify(Portal.DIRECT.equals("https://jw.ahnu.edu.cn/student/login"));
+        verify(Portal.STUDENT.equals("https://jw.ahnu.edu.cn/student/sso/login"));
+        verify(Portal.allowed("https://ids.ahnu.edu.cn/authserver/login?service=https%3A%2F%2Fjw.ahnu.edu.cn%2Fstudent%2Fsso%2Flogin"));
+        verify(Portal.allowed("https://jw.ahnu.edu.cn:443/student/"));
+        verify(!Portal.allowed("http://jw.ahnu.edu.cn/"));
+        verify(!Portal.allowed("https://example.invalid/"));
+        verify(!Portal.allowed("https://abc.ahnu.edu.cn.invalid/"));
+        verify(!Portal.allowed("https://notahnu.edu.cn/"));
+        verify(!Portal.allowed("https://user@jw.ahnu.edu.cn/"));
+        verify(!Portal.allowed("https://jw.ahnu.edu.cn:1234/"));
+        verify(!Portal.allowed(null));
+        String legacy="http://jw.ahnu.edu.cn/student/login";
+        verify(Portal.DIRECT.equals(Portal.upgradeStudentLink(legacy,"GET")));
+        verify(Portal.STUDENT.equals(Portal.upgradeStudentLink("http://jw.ahnu.edu.cn/student/sso/login","GET")));
+        verify(Portal.upgradeStudentLink(legacy,"POST")==null);
+        verify(Portal.upgradeStudentLink(legacy+"?param=123","GET")==null);
+        verify(Portal.upgradeStudentLink(legacy+"#part","GET")==null);
+        verify(Portal.upgradeStudentLink("http://example.invalid/student/login","GET")==null);
+        verify(Portal.upgradeStudentLink("http://jw.ahnu.edu.cn/teacher/login","GET")==null);
+        verify(Portal.isStudentLogin(Portal.DIRECT+"?locale=zh"));
+        verify(!Portal.isStudentLogin(Portal.STUDENT));
+        verify(!Portal.isStudentLogin("https://jw.ahnu.edu.cn/"));
+        verify(Portal.canRead("https://jw.ahnu.edu.cn/"));
+        verify(Portal.canRead("https://jw.ahnu.edu.cn/student/course-table?term=1"));
+        verify(!Portal.canRead(Portal.STUDENT+"?next=schedule"));
+        verify(!Portal.canRead(Portal.DIRECT+"/?locale=zh"));
+        verify(!Portal.canRead("https://ids.ahnu.edu.cn/authserver/login"));
+        verify(!Portal.canRead("https://example.invalid/"));
+        verify(!Portal.canRead("http://jw.ahnu.edu.cn/"));
+        verify(!Portal.canRead(null));
+        verify(Portal.entry(true,false).equals(Portal.DIRECT));
+        verify(Portal.entry(false,false).equals(Portal.STUDENT));
+        verify(Portal.entry(false,true).equals(Portal.STUDENT));
+        verify(Portal.isHome(Portal.HOME));
+        verify(Portal.isHome(Portal.HOME+"/?locale=zh#top"));
+        verify(!Portal.isHome("http://jw.ahnu.edu.cn/student/home"));
+        verify(!Portal.isHome("https://ids.ahnu.edu.cn/student/home"));
+        verify(!Portal.isHome(Portal.HOME+"work"));
+        verify(!Portal.isHome(Portal.HOME+"/login"));
+        verify(!Portal.isHome(null));
+        boolean hint=Portal.hintAfter(Portal.DIRECT,false);
+        verify(!hint);
+        hint=Portal.hintAfter(Portal.HOME+"?locale=zh",hint);
+        verify(hint);
+        verify(Portal.entry(true,hint).equals("https://jw.ahnu.edu.cn/student/home"));
+        verify(Portal.hintAfter("https://jw.ahnu.edu.cn/student/my-table",true));
+        verify(!Portal.hintAfter("https://jw.ahnu.edu.cn/student/logout",true));
+        verify(!Portal.hintAfter("https://jw.ahnu.edu.cn/student/login?redirect=home",true));
+        verify(!Portal.hintAfter("https://example.invalid/student/home",false));
+        verify(Portal.expired(true,Portal.HOME,401));
+        verify(Portal.expired(true,Portal.HOME,403));
+        verify(!Portal.expired(false,Portal.HOME,401));
+        verify(!Portal.expired(true,Portal.DIRECT,403));
+        verify(!Portal.expired(true,Portal.HOME,500));
+        verify(!Portal.canRead("https://jw.ahnu.edu.cn/student/logout"));
+        verify(Portal.GUIDE.contains("左上角「课程与教材」")&&Portal.GUIDE.contains("右上角「全部课程」"));
+        verify(Portal.GUIDE.indexOf("课程与教材")<Portal.GUIDE.indexOf("我的课表")&&Portal.GUIDE.indexOf("我的课表")<Portal.GUIDE.indexOf("全部课程"));
+        System.out.println("Portal checks passed: "+count);
+    }
+}

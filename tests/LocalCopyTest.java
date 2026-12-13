@@ -1,0 +1,61 @@
+import ahnu.timetable.*;
+import java.time.*;
+import java.util.*;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+
+public final class LocalCopyTest {
+    private static int n;
+    private static void check(boolean ok){if(!ok)throw new AssertionError("cache assertion "+(n+1));n++;}
+    private static void invalid(String data,LocalDate first){
+        try{LocalTimetable.decode(data,first);throw new AssertionError("invalid copy accepted");}
+        catch(IOException expected){check(true);}
+    }
+    public static void main(String[] args)throws Exception{
+        String math="高等数学B(I)\n重修\n免听\n11212420公共基础课程\n总课时(85)已安排课时(78)\n授课教师：周老师(987654)\n示例班 5~17周 周一 第六节~第八节 赭山校区 教学楼1206 周老师;\n5~17周 周四 第三节~第五节 赭山校区 教学楼1201 周老师";
+        String web="时代音画\n93000111公共选修\n总课时(16)\n授课教师：王老师";
+        String raw="林知夏(1000000001)\n"+ImportTest.sample+"\n"+math+"\n"+web;
+        LocalDate date=LocalDate.of(2026,8,31);
+        Schedule all=Schedule.parse(raw,date);
+        check(all.courses.size()==3&&all.scheduledCount()==1&&all.warnings.isEmpty());
+        check(all.courses.get(1).exempt&&all.courses.get(1).retake&&!all.courses.get(1).selectable());
+        check(all.courses.get(1).totalHours==85&&all.courses.get(1).scheduledHours==78);
+        check(all.courses.get(2).online&&!all.courses.get(2).selectable());
+        check(all.courses.get(0).selectable());
+        Schedule free=Schedule.parse(math+"\n"+web,date);
+        check(free.scheduledCount()==0&&free.warnings.isEmpty());
+        Schedule repeat=Schedule.parse(math.replace("免听",""),date);
+        check(repeat.scheduledCount()==1&&repeat.courses.get(0).retake&&repeat.courses.get(0).selectable());
+        check(repeat.warnings.size()==1&&repeat.warnings.get(0).contains("总课时 85，已排 78"));
+        String blob=LocalTimetable.encode(all);
+        byte[] bytes=Base64.getDecoder().decode(blob);
+        String plain=new String(bytes,StandardCharsets.UTF_8);
+        for(String absent:new String[]{"林知夏","1000000001","987654","授课教师","示例班"})check(!plain.contains(absent));
+        Schedule restored=LocalTimetable.decode(blob,null);
+        check(restored.monday.equals(date)&&restored.courses.size()==3&&restored.scheduledCount()==1);
+        check(restored.rows.size()==44&&restored.warnings.isEmpty());
+        check(LocalTimetable.encode(restored).equals(blob));
+        Schedule shifted=LocalTimetable.decode(blob,date.plusWeeks(1));
+        Map<String,CourseCalendar.TimeRange> selected=new HashMap<>();
+        Map<String,CourseCalendar.TimeRange> unsafe=new HashMap<>();
+        BellSchedule bell=BellSchedule.suggested(date);
+        for(int i=0;i<all.rows.size();i++){
+            Schedule.Row original=all.rows.get(i), now=restored.rows.get(i), changed=shifted.rows.get(i);
+            check(original.id.equals(now.id)&&original.slot.equals(now.slot));
+            check(now.lesson.room.equals(original.lesson.room)&&now.lesson.campus.equals(original.lesson.campus));
+            check(now.lesson.teacher.equals(original.lesson.teacher)&&now.course.title.equals(original.course.title));
+            check(changed.lesson.date.equals(now.lesson.date.plusDays(7))&&!changed.id.equals(now.id));
+            unsafe.put(now.id,bell.at(now));
+            if(now.course.selectable())selected.put(now.id,bell.at(now));
+        }
+        check(restored.chooseByDate(selected.keySet(),selected,20).size()==18);
+        try{restored.chooseByDate(unsafe.keySet(),unsafe,20);throw new AssertionError("exempt");}
+        catch(IllegalArgumentException expected){check(expected.getMessage().contains("免听"));}
+        invalid(null,null);invalid("bad string!",null);invalid(blob.substring(0,blob.length()-4),null);
+        invalid(blob,date.plusDays(1));
+        bytes[bytes.length/2]^=2;invalid(Base64.getEncoder().encodeToString(bytes),null);
+        check(LocalTimetable.decode(LocalTimetable.encode(repeat),null).warnings.equals(repeat.warnings));
+        check(LocalTimetable.decode(LocalTimetable.encode(free),null).scheduledCount()==0);
+        System.out.println("Local copy checks passed: "+n);
+    }
+}

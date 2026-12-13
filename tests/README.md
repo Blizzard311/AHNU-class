@@ -1,0 +1,81 @@
+# 课序 0.6.0 测试记录
+
+2026 年 12 月 13 日。JDK 21 与 Android SDK 35 命令行工具构建，最低 API 28，目标 API 35。应用 ID 为 `io.github.blizzard311.kexu.mobile`，versionCode 为 8。
+
+- 安装包 SHA-256 为 `1a8c61cd95fa7848c1e7af2efa98d04b79fdcb81184d07ad9e697ac1ffe58ea6`。
+- APK 签名证书 SHA-256 为 `775d9470f0e06fc197ea0516764bd5d0d04e7cdb28bd6ccadde62a066ad75810`。0.5.0、0.5.1、0.6.0 的应用 ID 与签名证书均相同。只在独立模拟器上安装测试。
+
+## 本次验证
+
+使用断网的 Android 13 SDK 模拟器和示例数据。测试从未使用学校账号。退出进程测试采用强制停止再手动重开，后台触发测试采用将任务移至后台。这两种测试覆盖的行为不同。
+
+| 范围 | 验证结果 |
+| --- | --- |
+| 离线课表 | 在 0.5.1 保存 69 次示例课的本机副本，去掉一门 17 次的课和另外一次，升级到 0.6.0 时拒绝日历权限。首页显示 69 次，导出仍是 3/4 门、51 次。0.6.0 全新读取也重复验证了这个流程 |
+| 查看所有课程 | 示例物流课的 18 次课可从已结课列表打开。总课时 85、已排 78 的重修免听课只供查阅。免听和网课不会触发课前提醒或起床闹钟 |
+| 单次修改和期末考试 | 模拟点击大学英语，修改教室并增加备注。下周原教室保持不变。添加一场 09:00–11:00 的考试，与英语课重叠时确认保留，首页标出冲突。强行停止再重开，考试、教室、提前量和初始课表都还在 |
+| 提醒 | 无日历权限时，模拟器实际收到通过 AlarmManager 调度的独立提醒。五秒试听可启动并停止媒体播放。以明天 09:00 第一场考试、下午 14:00 第一堂课为例，提前 45 和 30 分钟分别得到 08:15、13:30 |
+| 后台闹钟 | 用按当前时间生成的测试课次，不改系统时钟。核对系统已排闹钟，将课序切到后台，等待系统触发，验证前台服务和播放器启动、通知按钮可停止、下次闹钟续排、关闭后取消。模拟器无音频输出，未听测铃声 |
+| 日期和排序 | 模拟覆盖固定时刻、相对提前、同一半天多堂课、晚上、免听课、手动补课、期中考、期末考、非课程事项、重复时间、已过期提醒和节次覆盖。虚拟时钟在上海、东京和洛杉矶三个系统时区各回放 5 条前台时间线 |
+| 日历读写 | 模拟器验证取消写入、跨冬夏令时首周重排、无效页面保留原课表、重复导入、教室变化更新、调课后定位旧日程。用合成页面复测新版姓名、免听标记、18 次示例物流课和 69 次总排课 |
+| 批量日历操作 | 对 221 个测试事件做 29 项检查，涵盖部分更新、拒绝过期确认、删除单条、补回缺失事件、只改未来提醒及清理 |
+| 权限全部关闭 | 在无教务数据、无日历、无通知、无精确闹钟权限时，添加的独立补课可见并能删除。提醒页标注缺少的权限并显示暂不响铃，系统中没有对应起床闹钟 |
+| 单次换教室与 ICS | 通过应用实际导出路径写入 24 条日程的私有测试文件。四次同一课程中保留三次原教室，一次为新教室。个人备注没有进入文件。复测按周翻页、日历单次移除及取消 |
+| 页面与导出 | 离线 Chromium 的页面读取 41 项、示例物流课导入 64 项、组合课表到 ICS 的衔接 131 项均通过 |
+
+
+## 本机复测
+
+在 Kexu 工程根目录运行以下 PowerShell 命令。8 组普通 Java 测试合计 905 项断言，包括逐课次和逐时刻检查。需 JDK 17 或 21 及 Python 3。
+
+```powershell
+$src = "app/src/main/java/ahnu/timetable"
+New-Item -ItemType Directory -Force build/check | Out-Null
+javac -encoding UTF-8 -d build/check "$src/AhnuCourseParser.java" "$src/Schedule.java" "$src/CourseCalendar.java" "$src/Portal.java" "$src/BellSchedule.java" "$src/Agenda.java" "$src/LocalTimetable.java" "$src/Planner.java" tests/PlannerTest.java tests/LocalCopyTest.java tests/ParserTest.java tests/BatchTest.java tests/PortalTest.java tests/SeasonTest.java tests/AgendaTest.java tests/ImportTest.java tests/OfflineFlowTest.java
+java -cp build/check ParserTest
+java -cp build/check BatchTest
+java -cp build/check PortalTest
+java -cp build/check SeasonTest
+java -cp build/check AgendaTest
+java -cp build/check ImportTest
+java -cp build/check LocalCopyTest
+java -cp build/check PlannerTest
+python tests/replay_clock.py
+```
+
+网页测试需要 Python、Playwright 和 Chromium。在同一目录中继续执行以下命令。脚本使用本地拦截的页面和本地的 `courses.html`、`logistics.html`，不需要学校账号。如使用已有的 Chromium，可将环境变量 CHROME_BIN 设为其可执行文件路径。
+
+```powershell
+python -m pip install playwright
+python -m playwright install chromium
+$env:KEXU_TEST_CLASSES = "build/check"
+python tests/collect_test.py
+```
+
+## 模拟器测试入口
+
+`emulator` 目录的 Instrumentation 类不包含在安装包中。它们会操作测试应用的网页状态、偏好设置和测试日历，限独立、空白、断网的 SDK 模拟器。构建独立测试 APK 时指定相应 Instrumentation 类、被测包名，并使用与被测 APK 一致的签名。源码没有附带配套安装包的签名私钥。自行编译的开发版目标包名带有 `.dev` 后缀。
+
+- PlannerProbe 使用 2026 年 12 月 13 日作为今天，模拟次日考试和更换教室。先运行 ImportProbe 的 seed 阶段，拒绝日历权限，授予通知及闹钟权限。强制停止应用后依次运行 PlannerProbe 的 `-e phase seed` 和 `-e phase resume`，中间再次强制停止。后者等待通知实际出现。
+- AccessProbe 使用无本机数据、无通知、无日历、无精确闹钟权限的测试应用，检查手动添加、关闭和未授权提示。
+- WakeProbe 需要空白应用数据、通知及精确闹钟权限。在当天临时设定第 1–2 节的上课时间，将闹钟安排在约一分钟后。结束时检查下一次和关闭行为。请避免在临近午夜时运行。
+- ImportProbe 使用 2026 年 12 月 13 日的预览状态和 2026–2027 学年第一学期的测试课表。需空白日历、系统 API 29 以上、已授予日历权限。加入 `-e suffix Dark` 只改变文件名，实际夜间模式由模拟器切换。测试新旧版混合标记需用 0.6.0 的正式包名。
+- 重启测试使用 ImportProbe 的 `-e phase seed`、`-e phase resume`、`-e phase save`、`-e phase archive` 四个阶段。每阶段间强制停止应用。前两阶段撤销读写日历权限，后两阶段授予权限。只在空白的 SDK 模拟器中运行。
+- SessionProbe 与 PortalProbe 验证网页登录入口及异常路径。
+- SeasonProbe 在撤销日历权限后加 `-e deny true` 验证拒绝授权。授予日历权限后不传参数，验证预览、确认、作息切换和调课。
+- WeekProbe、CalendarProbe、UpdateProbe 需要读写日历权限。分别验证周视图及导出、去重及清理、批量提醒及日历变动。
+- UpgradeProbe 仅保留作 0.3.0 → 0.4.0 历史回归参考，不适用于 0.6.0。在 0.3.0 启动时加 `-e seed true` 写入合成课次。以相同签名更新应用后不传参数，检查保留情况。
+- ClockProbe 在前台等待实际时间经过，默认检查 45 分钟课和 5 分钟课间，可用 `-e short true` 检查 5 分钟、5 分钟课间及下一次 5 分钟课全部结束。测试不会更改系统时钟。
+
+## Galaxy S25 Ultra 使用前建议验证
+
+1. 不授予日历权限，导入后划掉最近任务并重开。核对课名、日期、地点和学期。先前只有 0.5.0 内存中的课表需重新导入。
+2. 允许课序发送通知，添加一条三分钟后开始的「其他提醒」，选「开始时」。锁屏，检查通知时间及点开后的日期。完成后删除测试事项。
+3. 首次开启起床闹钟时按提示允许「闹钟和提醒」，先用试听按钮确认音量。选择没有其他课程的上午或下午，加一条十分钟后开始的补课，闹钟选自定义提前五分钟。检查界面的下次时间是否正确。锁屏等待，响铃后点通知停止。最后删掉测试事项并恢复自己的设置。晚间课程和「其他提醒」不会触发起床闹钟。
+4. 若同时写入手机日历，留意日历提醒和课序通知是否重复。已经使用日历提醒时可以关闭课序的统一课前提醒，起床闹钟仍能单独开启。
+
+## 真机仍需核对
+
+未在 Galaxy S25 Ultra、Android 16 或三星日历上执行。锁屏和省电环境下的真实响铃、系统重启后的提醒恢复、第三方日历导入 ICS、系统文件选择器保存和校方网页实际登录需要在对应环境验证。没有使用 Android Studio 图形界面运行 Gradle 构建。
+
+复测教务登录时，点「教务登录」，看到学生首页后点左上角关闭，再立即点同一个入口。若再次出现表单，请注意是否曾经先显示首页、是否有页面提示。无需提供密码、验证码、Cookie 或带身份信息的截图。
