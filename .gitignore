@@ -1,0 +1,22 @@
+.gradle/
+.idea/
+local.properties
+build/
+*.apk
+*.iml
+*.jks
+*.keystore
+*.p12
+
+# Private credentials, signing and timetable exports
+.env
+.env.*
+*.pfx
+*.pem
+*.key
+*.ics
+*.sqlite*
+*.db
+*.log
+*signing*.zip
+*password*.txt
