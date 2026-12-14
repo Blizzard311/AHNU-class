@@ -17,6 +17,18 @@ public final class Schedule {
     public final LocalDate monday;
     public final List<Course> courses=new ArrayList<>();
     public final List<String> warnings=new ArrayList<>();
+    private int rejectedCourses;
+
+    /** Detect failed parsing or an apparently filtered refresh of the same term. */
+    public boolean needsReplacementConfirmation(Schedule previous){
+        if(previous==null) return false;
+        if(rejectedCourses>0) return true;
+        if(!monday.equals(previous.monday)) return false;
+        Set<String> received=new HashSet<>();
+        for(Course c:courses) received.add(c.code);
+        for(Course c:previous.courses) if(!received.contains(c.code)) return true;
+        return false;
+    }
     public final List<Row> rows=new ArrayList<>();
     public int scheduledCount(){
         int count=0;
@@ -86,7 +98,10 @@ public final class Schedule {
                 for(Lesson lesson:course.lessons) result.rows.add(new Row(monday,course,lesson));
                 if(course.selectable() && course.totalHours>course.scheduledHours)
                     result.warnings.add(course.title+" · 教务总课时 "+course.totalHours+"，已排 "+course.scheduledHours+"。本次只导入已排的课。");
-            }catch(IllegalArgumentException e){result.warnings.add(label+" · "+e.getMessage());}
+            }catch(IllegalArgumentException e){
+                result.rejectedCourses++;
+                result.warnings.add(label+" · "+e.getMessage());
+            }
         }
         if(result.courses.isEmpty()) throw new IllegalArgumentException(result.warnings.isEmpty()?"未读到完整课程，请检查「全部课程」页面":result.warnings.get(0));
         result.sortRows();

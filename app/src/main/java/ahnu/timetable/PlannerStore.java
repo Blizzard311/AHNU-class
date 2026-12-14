@@ -28,6 +28,18 @@ final class PlannerStore {
         file(c).edit().putString("edit:"+e.id,v).apply();Alerts.refresh(c);
     }
     static void remove(Context c,String key){file(c).edit().remove("edit:"+key).apply();Alerts.refresh(c);}
+    static void rebase(Context c,Schedule before,Schedule after){
+        SharedPreferences f=file(c);
+        Map<String,?> snapshot=f.getAll();
+        SharedPreferences.Editor move=f.edit();
+        for(Map.Entry<String,String> key:Planner.rebasedKeys(before,after).entrySet()){
+            String old="edit:"+key.getKey();
+            Object value=snapshot.get(old);
+            if(value instanceof String)move.remove(old).putString("edit:"+key.getValue(),(String)value);
+        }
+        // Saving the rebased timetable refreshes alarms after both snapshots are ready.
+        move.apply();
+    }
     static void clearBound(Context c){
         SharedPreferences.Editor out=file(c).edit();
         for(String k:file(c).getAll().keySet())if(k.startsWith("edit:")&&!k.startsWith("edit:manual:"))out.remove(k);

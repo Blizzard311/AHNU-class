@@ -19,7 +19,7 @@ public final class WakeService extends Service {
     private Notification message(String text){
         PendingIntent stop=PendingIntent.getService(this,23,new Intent(this,WakeService.class).setAction(STOP),Alerts.FLAGS);
         Notification.Builder n=new Notification.Builder(this,Alerts.WAKE).setSmallIcon(Alerts.icon(this))
-            .setContentTitle(actual?"课序 · 起床闹钟":"课序 · 试听闹钟").setContentText(text)
+            .setContentTitle(actual?"AHNU class · 起床闹钟":"AHNU class · 试听闹钟").setContentText(text)
             .setCategory(Notification.CATEGORY_ALARM).setOngoing(true).setOnlyAlertOnce(true)
             .setContentIntent(stop).setDeleteIntent(stop)
             .addAction(new Notification.Action.Builder((android.graphics.drawable.Icon)null,"关闭闹钟",stop).build());

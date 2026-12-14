@@ -99,6 +99,21 @@ public final class Planner {
         }
         return null;
     }
+    /** Match an occurrence by teaching week and slot; manual events keep their dates. */
+    static Map<String,String> rebasedKeys(Schedule before,Schedule after){
+        Map<String,String> changes=new LinkedHashMap<>();
+        if(before.monday.equals(after.monday))return changes;
+        Map<String,String> target=new HashMap<>();
+        for(Schedule.Row row:after.rows)if(row.course.selectable())target.put(occurrence(row),row.id);
+        for(Schedule.Row row:before.rows)if(row.course.selectable()){
+            String id=target.get(occurrence(row));
+            if(id!=null)changes.put(row.id,id);
+        }
+        return changes;
+    }
+    private static String occurrence(Schedule.Row row){
+        return row.course.code+"/"+row.lesson.week+"/"+row.lesson.date.getDayOfWeek()+"/"+row.slot;
+    }
     public static long millis(LocalDate d,LocalTime t){return d.atTime(t).atZone(Schedule.CHINA).toInstant().toEpochMilli();}
     public static Signal next(List<Signal> list,long after){
         for(Signal s:list)if(s.at>after)return s;

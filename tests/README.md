@@ -26,12 +26,12 @@
 
 ## 本机复测
 
-在 Kexu 工程根目录运行以下 PowerShell 命令。8 组普通 Java 测试合计 905 项断言，包括逐课次和逐时刻检查。需 JDK 17 或 21 及 Python 3。
+在 Kexu 工程根目录运行以下 PowerShell 命令。9 组普通 Java 测试合计 918 项断言，包括逐课次和逐时刻检查。需 JDK 17 或 21 及 Python 3。
 
 ```powershell
 $src = "app/src/main/java/ahnu/timetable"
 New-Item -ItemType Directory -Force build/check | Out-Null
-javac -encoding UTF-8 -d build/check "$src/AhnuCourseParser.java" "$src/Schedule.java" "$src/CourseCalendar.java" "$src/Portal.java" "$src/BellSchedule.java" "$src/Agenda.java" "$src/LocalTimetable.java" "$src/Planner.java" tests/PlannerTest.java tests/LocalCopyTest.java tests/ParserTest.java tests/BatchTest.java tests/PortalTest.java tests/SeasonTest.java tests/AgendaTest.java tests/ImportTest.java tests/OfflineFlowTest.java
+javac -encoding UTF-8 -d build/check "$src/AhnuCourseParser.java" "$src/Schedule.java" "$src/CourseCalendar.java" "$src/Portal.java" "$src/BellSchedule.java" "$src/Agenda.java" "$src/LocalTimetable.java" "$src/Planner.java" tests/PlannerTest.java tests/LocalCopyTest.java tests/ParserTest.java tests/BatchTest.java tests/PortalTest.java tests/SeasonTest.java tests/AgendaTest.java tests/ImportTest.java tests/OfflineFlowTest.java tests/RebaseEditsTest.java
 java -cp build/check ParserTest
 java -cp build/check BatchTest
 java -cp build/check PortalTest
@@ -40,6 +40,7 @@ java -cp build/check AgendaTest
 java -cp build/check ImportTest
 java -cp build/check LocalCopyTest
 java -cp build/check PlannerTest
+java -cp build/check ahnu.timetable.RebaseEditsTest
 python tests/replay_clock.py
 ```
 

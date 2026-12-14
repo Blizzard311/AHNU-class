@@ -27,6 +27,14 @@ public final class LocalCopyTest {
         Schedule repeat=Schedule.parse(math.replace("免听",""),date);
         check(repeat.scheduledCount()==1&&repeat.courses.get(0).retake&&repeat.courses.get(0).selectable());
         check(repeat.warnings.size()==1&&repeat.warnings.get(0).contains("总课时 85，已排 78"));
+        Schedule partial=Schedule.parse(raw.replace("已安排课时(78)","已安排课时(79)"),date);
+        check(partial.courses.size()==2 && partial.needsReplacementConfirmation(all));
+        check(!partial.needsReplacementConfirmation(null));
+        check(free.needsReplacementConfirmation(all));
+        check(!all.needsReplacementConfirmation(all));
+        check(!repeat.needsReplacementConfirmation(repeat)); // valid load-hours warning
+        check(!Schedule.parse(web,date.plusMonths(6).with(DayOfWeek.MONDAY))
+            .needsReplacementConfirmation(all)); // a different term isn't compared by course count
         String blob=LocalTimetable.encode(all);
         byte[] bytes=Base64.getDecoder().decode(blob);
         String plain=new String(bytes,StandardCharsets.UTF_8);

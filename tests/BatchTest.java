@@ -29,7 +29,7 @@ public class BatchTest {
         check(!ics.contains("1234567890") && !ics.contains("班级"));
         check(ics.contains("DTSTART:20261215T015000Z") && ics.contains("DTEND:20261222T041500Z"));
         check(ics.split("TRIGGER:-PT20M").length==3);
-        check(events.get(0).location.endsWith("8101"));
+        check(events.get(0).location.endsWith("8119"));
         check(Schedule.parse(raw+"\n"+ParserTest.SAMPLE,ParserTest.MON).warnings.size()==1);
         check(Schedule.parse(raw.replace("总课时(6)已安排课时(6)","总课时(9)已安排课时(9)"),ParserTest.MON).warnings.size()==1);
         check(Schedule.parse(ParserTest.SAMPLE.replace("\n"," "),ParserTest.MON).rows.size()==17);

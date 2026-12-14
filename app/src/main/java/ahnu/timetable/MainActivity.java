@@ -272,21 +272,21 @@ public final class MainActivity extends Activity {
             prefs.edit().putBoolean("askedPost",true).apply();
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},76);
         }else if(!Alerts.enabled(this,wake?Alerts.WAKE:Alerts.LESSON)){
-            new AlertDialog.Builder(this).setTitle("开启课序通知")
+            new AlertDialog.Builder(this).setTitle("开启AHNU class通知")
                 .setMessage("设置已保存。请允许通知，并开启对应的通知类别，才能收到提醒或关闭响铃。")
                 .setNegativeButton("稍后",null).setPositiveButton("通知设置",(d,w)->openPermission(false)).show();
         }else if(wake&&!Alerts.exact(this))askExact();
     }
     private void askExact(){
         new AlertDialog.Builder(this).setTitle("允许闹钟和提醒")
-            .setMessage("按上课时间准时响铃需要系统授权。开启后回到课序即可。")
+            .setMessage("按上课时间准时响铃需要系统授权。开启后回到AHNU class即可。")
             .setNegativeButton("稍后",null).setPositiveButton("去开启",(d,w)->openPermission(true)).show();
     }
     void openPermission(boolean exact){
         Intent i=exact?new Intent("android.settings.REQUEST_SCHEDULE_EXACT_ALARM",Uri.parse("package:"+getPackageName())):
             new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                 .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName());
-        try{startActivity(i);}catch(ActivityNotFoundException|SecurityException e){say("请从系统设置中打开课序的权限管理");}
+        try{startActivity(i);}catch(ActivityNotFoundException|SecurityException e){say("请从系统设置中打开AHNU class的权限管理");}
     }
     void addToCalendar(Agenda.Item row,String type){
         Intent i=new Intent(Intent.ACTION_INSERT,android.provider.CalendarContract.Events.CONTENT_URI)
@@ -305,7 +305,7 @@ public final class MainActivity extends Activity {
         super.onRequestPermissionsResult(req,p,grants);
         if(req==76){
             Alerts.refresh(this);ui.permissionsChanged();
-            if(grants.length==0||grants[0]!=0)say("已保留设置。允许通知后，课序才能发送提醒和响铃。");
+            if(grants.length==0||grants[0]!=0)say("已保留设置。允许通知后，AHNU class才能发送提醒和响铃。");
             else if(!Alerts.exact(this)&&ui.wakeRequested())askExact();
             return;
         }
@@ -324,7 +324,7 @@ public final class MainActivity extends Activity {
             case "forgetName":
                 forgetName();ui.redraw();say("已清除本机欢迎语中的姓名");break;
             case "forget":
-                confirm("清除登录状态","将清除课序内教务网页的 Cookie 和网站存储，不影响外部浏览器。","清除",()->{
+                confirm("清除登录状态","将清除AHNU class内教务网页的 Cookie 和网站存储，不影响外部浏览器。","清除",()->{
                     prefs.edit().remove(SEEN_HOME).apply();
                     forgetName();ui.redraw();
                     WebStorage.getInstance().deleteAllData();
@@ -335,7 +335,7 @@ public final class MainActivity extends Activity {
                 });break;
             case "prefs": prefs.edit().putString("options",o.getJSONObject("value").toString()).apply();Alerts.refresh(this);break;
             case "readCalendar":
-                access(()->send("info",json("message","正在读取课序日历")));break;
+                access(()->send("info",json("message","正在读取AHNU class日历")));break;
             case "clear":schedule=null;courseFile.edit().clear().apply();PlannerStore.clearBound(this);break;
             case "parse":{
                 WebView source=school;
@@ -352,11 +352,20 @@ public final class MainActivity extends Activity {
                     o.put("copy",copy);
                     runOnUiThread(()->{
                         if(isDestroyed()||isFinishing())return;
-                        if((source!=null&&(source!=school||ticket!=readId))||(shift&&schedule!=prior)){cancel();return;}
-                        schedule=parsed;
-                        if(!o.optBoolean("rebase"))acceptName(o.optString("student"));
+                        if((source!=null&&(source!=school||ticket!=readId))||schedule!=prior){cancel();return;}
                         if(source!=null)closeSchool();
-                        send("parsed",o);
+                        Runnable saveParsed=()->{
+                            if(isFinishing()||isDestroyed()||schedule!=prior||school!=null){cancel();return;}
+                            if(shift)PlannerStore.rebase(this,prior,parsed);
+                            else acceptName(o.optString("student"));
+                            schedule=parsed;
+                            send("parsed",o);
+                        };
+                        if(!shift&&parsed.needsReplacementConfirmation(prior)){
+                            confirm("本次课表可能不完整",
+                                "本次只读到 "+parsed.courses.size()+" 门，部分课程缺失或解析失败。取消会保留上次课表和提醒。"+
+                                "\n\n仍要用本次结果替换吗？","仍然替换",saveParsed);
+                        }else saveParsed.run();
                     });
                 });
                 break;
@@ -365,9 +374,9 @@ public final class MainActivity extends Activity {
                 LocalDate term=LocalDate.parse(o.getString("monday"));
                 access(()->task("正在检查本学期日程…",()->{
                     Map<String,Long> matches=store.owned(term);
-                    if(matches.isEmpty()){send("info",json("message","这个学期没有课序直接写入的日程"));return;}
+                    if(matches.isEmpty()){send("info",json("message","这个学期没有AHNU class直接写入的日程"));return;}
                     runOnUiThread(()->{if(!isDestroyed())confirm("移除 "+matches.size()+" 次课？",
-                        "仅移除课序直接写入的、首周为 "+term+" 的课程，包含过去的日程。此操作无法撤销。手动导入的 ICS 不受影响。",
+                        "仅移除AHNU class直接写入的、首周为 "+term+" 的课程，包含过去的日程。此操作无法撤销。手动导入的 ICS 不受影响。",
                         "确认移除",()->task("正在移除课次…",()->{store.remove(term,matches);send("info",json("message","已移除 "+matches.size()+" 次课"));}));});
                 }));break;
             case "sync":case "export":prepare(o);break;
@@ -417,7 +426,7 @@ public final class MainActivity extends Activity {
             Runnable export=()->{
                 pendingIcs=CourseCalendar.ics(events);
                 Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                        .setType("text/calendar").putExtra(Intent.EXTRA_TITLE,"课序-"+s.monday+".ics");
+                        .setType("text/calendar").putExtra(Intent.EXTRA_TITLE,"AHNU class-"+s.monday+".ics");
                 try{startActivityForResult(i,SAVE);}catch(Exception e){pendingIcs=null;fail(e);}
             };
             if(conflict)confirm("仍然导出？",warning+"请确认是否保留冲突的日程。","导出",export);
@@ -456,7 +465,7 @@ public final class MainActivity extends Activity {
     }
     void removeOne(Agenda.Item item){
         confirm("移除这一次课？",item.title+"\n"+item.date+"   "+Agenda.clock(item.start)+"–"+Agenda.clock(item.end)
-                +"\n\n只移除这条课序日程。以后重新导入课表时，仍需取消勾选此课次。","确认移除",()->
+                +"\n\n只移除这条AHNU class日程。以后重新导入课表时，仍需取消勾选此课次。","确认移除",()->
             access(()->task("正在移除课次…",()->{
                 store.removeOne(item);
                 send("info",json("message","已移除这一次课"));
