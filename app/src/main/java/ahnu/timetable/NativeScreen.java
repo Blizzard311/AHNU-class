@@ -1065,7 +1065,7 @@ final class NativeScreen {
         option(prefs,"恢复标准节次","",ink,()->new AlertDialog.Builder(a).setTitle("恢复标准节次？")
             .setMessage("清除冬令时和夏令时的自定义时间，保留切换日期。已写入的日历不会自动更新。")
             .setNegativeButton("取消",null).setPositiveButton("恢复",(d,w)->{clocks=new JSONObject();save();say("已恢复标准节次");}).show());
-        hint("最近读取的课表、勾选和欢迎语姓名保存在本机。不会保存学号。清除本机课表不影响手机日历。\n\nAHNU class 0.6.0  ·  BLIZZARD311  ·  非校方应用\n校园摄影  /  Blizzard311");
+        hint("最近读取的课表、勾选和欢迎语姓名保存在本机。不会保存学号。清除本机课表不影响手机日历。\n\nAHNU class 0.6.1  ·  BLIZZARD311  ·  非校方应用\n校园摄影  /  Blizzard311");
     }
     private String place(Schedule.Row r){
         Planner.Entry e=plan.byKey.get(r.id);
