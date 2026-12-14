@@ -69,6 +69,15 @@ public final class PlannerTest {
         check(p.wakes.get(3).at==t(1,"13:45")&&p.wakes.get(3).entry.type.equals(Planner.MID));
         check(p.wakes.get(4).at==t(7,"08:50"));
         check(Planner.due(p.notifications,t(0,"07:30"),t(0,"07:30")).size()==2);
+        Planner.Entry first=p.notifications.get(0).entry;
+        try {
+            java.lang.reflect.Constructor<Planner.Signal> ctor=Planner.Signal.class.getDeclaredConstructor(long.class,Planner.Entry.class,boolean.class);
+            ctor.setAccessible(true);
+            long at=t(0,"07:30");
+            List<Planner.Signal> near=Arrays.asList(ctor.newInstance(at,first,false),ctor.newInstance(at+1000,first,false));
+            check(Planner.due(near,at,at).size()==1);
+            check(Planner.due(near,at,at+1000).size()==2);
+        }catch(ReflectiveOperationException e){throw new AssertionError(e);}
         check(Planner.due(p.notifications,t(0,"07:30"),t(0,"08:01")).isEmpty());
         check(Planner.due(p.notifications,t(0,"07:30"),t(0,"07:00")).isEmpty());
         check(Planner.due(p.wakes,t(0,"07:30"),t(0,"07:31")).size()==1);

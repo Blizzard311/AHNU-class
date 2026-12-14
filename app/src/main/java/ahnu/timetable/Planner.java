@@ -122,7 +122,7 @@ public final class Planner {
     public static List<Signal> due(List<Signal> list,long at,long now){
         List<Signal> out=new ArrayList<>();
         if(at<=0||at>now+2000)return out;
-        for(Signal s:list)if(s.at>=at&&s.at<=now+2000&&s.entry.item.end>now&&
+        for(Signal s:list)if(s.at>=at&&s.at<=Math.max(at,now)&&s.entry.item.end>now&&
             (!s.wake||now<s.entry.item.start+60000L)&&now-s.at<30*60000L)out.add(s);
         return out;
     }

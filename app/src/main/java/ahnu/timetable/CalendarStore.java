@@ -62,9 +62,12 @@ final class CalendarStore {
                 Objects.equals(title,other.title) && Objects.equals(place,other.place) &&
                 Objects.equals(description,other.description) && minutes==other.minutes && alarms==other.alarms;
         }
-        boolean matches(Schedule.Event e){
+        boolean sameDetails(Schedule.Event e){
             return start==e.start && end==e.end && e.title.equals(title) && e.location.equals(place)
-                    && e.description.equals(description) && minutes==e.reminder && alarms==(e.reminder<0?0:1);
+                    && e.description.equals(description);
+        }
+        boolean matches(Schedule.Event e){
+            return sameDetails(e) && minutes==e.reminder && alarms==(e.reminder<0?0:1);
         }
     }
     /** A projection of this app's marked local events only. Never query other calendars for the week view. */
@@ -91,6 +94,34 @@ final class CalendarStore {
             }
         }
         return new Agenda(items);
+    }
+    /** Explicit export of one manual item. Kept separate from lesson synchronization. */
+    void writeManual(Agenda.Item item,String type,String key){
+        if(!key.startsWith("manual:")||item.end<=item.start)throw new IllegalArgumentException("无效的手动日程");
+        long cal=calendar(true);
+        String tag="kexu://manual/"+Uri.encode(key);
+        String selector=Events.CALENDAR_ID+"=? AND "+Events.CUSTOM_APP_PACKAGE+"=? AND "
+            +Events.CUSTOM_APP_URI+"=? AND "+Events.DELETED+"=0";
+        String[] selection={Long.toString(cal),app,tag};
+        long existing=-1;
+        try(Cursor c=resolver.query(Events.CONTENT_URI,new String[]{Events._ID},selector,selection,null)){
+            if(c==null)throw new IllegalStateException("无法读取手机日历");
+            if(c.moveToFirst()){
+                existing=c.getLong(0);
+                if(c.moveToNext())throw new IllegalStateException("手机日历已有重复日程，请先核对");
+            }
+        }
+        ContentValues v=new ContentValues();
+        v.put(Events.CALENDAR_ID,cal);v.put(Events.CUSTOM_APP_PACKAGE,app);v.put(Events.CUSTOM_APP_URI,tag);
+        v.put(Events.TITLE,type+" · "+item.title);v.put(Events.EVENT_LOCATION,item.place);
+        v.put(Events.DTSTART,item.start);v.put(Events.DTEND,item.end);v.put(Events.EVENT_TIMEZONE,TZ);
+        if(existing<0){
+            v.put(Events.HAS_ALARM,0); // The app's own reminder is independent.
+            if(resolver.insert(Events.CONTENT_URI,v)==null)throw new IllegalStateException("手机日历未接受此日程");
+        }else if(resolver.update(Events.CONTENT_URI,v,selector+" AND "+Events._ID+"=?",
+            new String[]{selection[0],selection[1],selection[2],Long.toString(existing)})!=1){
+            throw new IllegalStateException("手机日历已变化，请重新添加");
+        }
     }
     Entry upcoming(long now){
         Agenda.Item first=agenda().next(now);
@@ -150,7 +181,7 @@ final class CalendarStore {
                 codes.add(e.id.split("/")[1]);
                 Entry prior=old.get(PREFIX+e.id);
                 if(prior==null)added++;
-                else if(prior.matches(e)){same++;continue;}
+                else if(prior.sameDetails(e)){same++;continue;}
                 else {
                     changed++;
                     if(example.isEmpty()){
@@ -222,29 +253,25 @@ final class CalendarStore {
         for(Schedule.Event e:events){
             String tag=PREFIX+e.id;
             Entry old=all.get(tag);
-            if(old!=null && old.matches(e)){same++;continue;}
+            if(old!=null && old.sameDetails(e)){same++;continue;}
             ContentValues v=new ContentValues();
             v.put(Events.CALENDAR_ID,cal); v.put(Events.CUSTOM_APP_PACKAGE,app);v.put(Events.CUSTOM_APP_URI,tag);
             v.put(Events.TITLE,e.title); v.put(Events.EVENT_LOCATION,e.location);
             v.put(Events.DESCRIPTION,e.description); v.put(Events.DTSTART,e.start); v.put(Events.DTEND,e.end);
-            v.put(Events.EVENT_TIMEZONE,TZ); v.put(Events.HAS_ALARM,e.reminder<0?0:1);
-            boolean changeAlarm=old==null || old.minutes!=e.reminder || old.alarms!=(e.reminder<0?0:1);
+            v.put(Events.EVENT_TIMEZONE,TZ);
             int idx=ops.size();
             if(old==null){
+                v.put(Events.HAS_ALARM,e.reminder<0?0:1);
                 ops.add(ContentProviderOperation.newInsert(Events.CONTENT_URI).withValues(v).build());added++;
             }else{
                 ops.add(ContentProviderOperation.newUpdate(Events.CONTENT_URI).withSelection(FILTER,args(cal,tag,old.id))
                         .withValues(v).withExpectedCount(1).build());
-                if(changeAlarm)ops.add(ContentProviderOperation.newDelete(Reminders.CONTENT_URI)
-                        .withSelection(Reminders.EVENT_ID+"=? AND "+Reminders.METHOD+"=?",
-                        new String[]{String.valueOf(old.id),String.valueOf(Reminders.METHOD_ALERT)}).build());
                 changed++;
             }
-            if(e.reminder>=0 && changeAlarm){
+            if(e.reminder>=0 && old==null){
                 ContentProviderOperation.Builder op=ContentProviderOperation.newInsert(Reminders.CONTENT_URI)
                         .withValue(Reminders.METHOD,Reminders.METHOD_ALERT).withValue(Reminders.MINUTES,e.reminder);
-                if(old==null)op.withValueBackReference(Reminders.EVENT_ID,idx);
-                else op.withValue(Reminders.EVENT_ID,old.id);
+                op.withValueBackReference(Reminders.EVENT_ID,idx);
                 ops.add(op.build());
             }
             if(ops.size()>=100)commit(ops);
@@ -253,7 +280,7 @@ final class CalendarStore {
         Map<String,Entry> check=read(cal,monday,true);
         for(Schedule.Event e:events){
             Entry entry=check.get(PREFIX+e.id);
-            if(entry==null || !entry.matches(e))
+            if(entry==null || (all.containsKey(PREFIX+e.id)?!entry.sameDetails(e):!entry.matches(e)))
                 throw new IllegalStateException("写入后未能核对全部日程，请先检查系统日历，避免再次添加");
         }
         return "新增 "+added+" 次，更新 "+changed+" 次，未变 "+same+" 次";

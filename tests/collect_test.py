@@ -21,7 +21,7 @@ with sync_playwright() as p:
     assert json.loads(fixture('<div>2026-2027-1</div>'+lesson))['monday']=='2026-08-31'
     assert json.loads(fixture('<div>2026-2027-1</div><div>2026-2027-2</div>'+lesson))['monday']==''
     assert json.loads(fixture('<div>起始日期 2026-8-31</div>'+box+lesson))['monday']=='2026-08-31'
-    assert json.loads(fixture('<div>起始日期 2026-8-31</div><div>14:00~16:25 2(6,7,8)</div>'))==dict(text='',monday='2026-08-31')
+    assert json.loads(fixture('<div>起始日期 2026-8-31</div><div>14:00~16:25 2(6,7,8)</div>'))==dict(text='',monday='2026-08-31',explicitMonday=True)
     assert fixture('<input type=password>'+lesson)==''
     assert fixture('<p>请输入验证码</p>')==''
     assert fixture('<iframe style="display:none" srcdoc="'+lesson+'"></iframe>')==''
@@ -37,7 +37,7 @@ with sync_playwright() as p:
     assert json.loads(fixture(lesson+'<iframe style="display:none" src="/signin"></iframe>'))["text"].startswith("示例课")
     page.route("**/nextTerm",lambda rt:rt.fulfill(status=200,content_type='text/html; charset=utf-8',body='<body>'+box+lesson+'</body>'))
     alternate=json.loads(fixture('<div>起始日期 2026-08-31</div><iframe src="/nextTerm"></iframe>'))
-    assert alternate["monday"]=="2027-02-22" and alternate["reviewDate"] is True
+    assert alternate["monday"]=="2027-02-22" and alternate["reviewDate"] is True and not alternate["explicitMonday"]
     assert json.loads(fixture('<div>起始日期 2026-8-31</div>'+box+lesson))["reviewDate"] is True
     assert "reviewDate" not in json.loads(fixture('<div>起始日期 2027-2-22</div>'+box+lesson))
     assert json.loads(fixture(lesson.replace("示例课</div>", "示例课</div><div>免听 重修</div>")))["text"].startswith("示例课\n免听 重修\n")

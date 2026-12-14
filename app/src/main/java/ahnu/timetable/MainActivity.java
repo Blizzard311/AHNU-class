@@ -265,13 +265,14 @@ public final class MainActivity extends Activity {
         return checkSelfPermission(Manifest.permission.READ_CALENDAR)==PackageManager.PERMISSION_GRANTED &&
                checkSelfPermission(Manifest.permission.WRITE_CALENDAR)==PackageManager.PERMISSION_GRANTED;
     }
-    void checkAlerts(boolean wake){
+    void checkAlerts(boolean wake){checkAlerts(wake,false);}
+    void checkAlerts(boolean wake,boolean manual){
         Alerts.channels(this);
         if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED
             &&(!prefs.getBoolean("askedPost",false)||shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS))){
             prefs.edit().putBoolean("askedPost",true).apply();
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},76);
-        }else if(!Alerts.enabled(this,wake?Alerts.WAKE:Alerts.LESSON)){
+        }else if(!Alerts.enabled(this,wake?Alerts.WAKE:manual?Alerts.MANUAL:Alerts.LESSON)){
             new AlertDialog.Builder(this).setTitle("开启AHNU class通知")
                 .setMessage("设置已保存。请允许通知，并开启对应的通知类别，才能收到提醒或关闭响铃。")
                 .setNegativeButton("稍后",null).setPositiveButton("通知设置",(d,w)->openPermission(false)).show();
@@ -288,13 +289,63 @@ public final class MainActivity extends Activity {
                 .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName());
         try{startActivity(i);}catch(ActivityNotFoundException|SecurityException e){say("请从系统设置中打开AHNU class的权限管理");}
     }
-    void addToCalendar(Agenda.Item row,String type){
-        Intent i=new Intent(Intent.ACTION_INSERT,android.provider.CalendarContract.Events.CONTENT_URI)
-            .putExtra(android.provider.CalendarContract.Events.TITLE,type+" · "+row.title)
-            .putExtra(android.provider.CalendarContract.Events.EVENT_LOCATION,row.place)
-            .putExtra(android.provider.CalendarContract.EXTRA_EVENT_BEGIN_TIME,row.start)
-            .putExtra(android.provider.CalendarContract.EXTRA_EVENT_END_TIME,row.end);
-        try{startActivity(i);}catch(ActivityNotFoundException|SecurityException e){say("未找到可添加日程的手机日历");}
+    void checkUpdate(){
+        if(getPackageName().endsWith(".dev")){say("开发版不检查正式安装包更新");return;}
+        task("正在检查更新…",()->{
+            try{
+                AppUpdate.Candidate update=AppUpdate.latest(this);
+                if(update==null){send("info",json("message","当前已是最新版本"));return;}
+                runOnUiThread(()->{
+                    if(isDestroyed()||isFinishing())return;
+                    confirm("发现 AHNU class "+update.version,"下载后由系统安装器确认安装。","下载",()->{
+                        task("正在下载并验证安装包…",()->{
+                            try{
+                                AppUpdate.download(this,update);
+                                runOnUiThread(()->{
+                                    if(!isDestroyed()&&!isFinishing())offerInstall();
+                                });
+                            }catch(Exception ex){updateFailure(ex);}
+                        });
+                    });
+                });
+            }catch(Exception ex){updateFailure(ex);}
+        });
+    }
+    private void updateFailure(Exception ex){
+        String message=ex.getMessage();
+        send("info",json("message",ex instanceof IOException&&message!=null&&message.matches(".*[\\u4e00-\\u9fff].*")
+            ?message:"检查或下载更新失败，请检查网络后重试"));
+    }
+    void offerInstall(){
+        if(!AppUpdate.apk(this).isFile()){say("尚未下载更新");return;}
+        if(!getPackageManager().canRequestPackageInstalls()){
+            confirm("允许安装更新","在系统设置中允许 AHNU class 安装应用，然后回到设置页点「安装已下载更新」。",
+                "去设置",()->{
+                    try{startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:"+getPackageName())));}
+                    catch(ActivityNotFoundException e){say("请在系统设置里允许安装来源");}
+                });
+            return;
+        }
+        task("正在核对安装签名…",()->{
+            try{
+                AppUpdate.verify(this,AppUpdate.apk(this),null);
+                runOnUiThread(()->{
+                    if(isDestroyed()||isFinishing())return;
+                    Uri packageUri=UpdatePackageProvider.uri(this);
+                    Intent view=new Intent(Intent.ACTION_VIEW).setDataAndType(packageUri,"application/vnd.android.package-archive")
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    view.setClipData(ClipData.newRawUri("AHNU class",packageUri));
+                    try{startActivity(view);}catch(ActivityNotFoundException|SecurityException e){say("系统安装器不可用，请检查安装权限");}
+                });
+            }catch(Exception ex){updateFailure(ex);}
+        });
+    }
+    void addToCalendar(Agenda.Item row,String type,String key){
+        access(()->task("正在写入手动日程…",()->{
+            store.writeManual(row,type,key);
+            send("info",json("message","已写入手机日历 · 课序 · 安师大"));
+        }));
     }
     private void access(Runnable ready){
         if(calendarAccess()){ready.run();return;}

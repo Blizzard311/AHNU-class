@@ -35,6 +35,10 @@ public final class LocalCopyTest {
         check(!repeat.needsReplacementConfirmation(repeat)); // valid load-hours warning
         check(!Schedule.parse(web,date.plusMonths(6).with(DayOfWeek.MONDAY))
             .needsReplacementConfirmation(all)); // a different term isn't compared by course count
+        String zero="异常示例\n84321111\n总课时(1)已安排课时(0)\n2周(单) 周三 第一节 示例校区 教室101 示例老师";
+        Schedule withoutZero = Schedule.parse(raw+"\n"+zero,date);
+        check(withoutZero.courses.size()==all.courses.size()&&withoutZero.needsReplacementConfirmation(all));
+        check(LocalTimetable.decode(LocalTimetable.encode(withoutZero),null).courses.size()==all.courses.size());
         String blob=LocalTimetable.encode(all);
         byte[] bytes=Base64.getDecoder().decode(blob);
         String plain=new String(bytes,StandardCharsets.UTF_8);

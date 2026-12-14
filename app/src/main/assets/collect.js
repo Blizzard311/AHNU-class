@@ -66,7 +66,7 @@
   // A time printed on the grid can reflect only one season. Resolve periods for each date in Java.
   if(!text&&!monday)return '';
   // A different tab can still show the previous semester's grid.
-  const result={text,monday:localStart||fallback||monday};
+  const result={text,monday:localStart||fallback||monday,explicitMonday:!!(localStart||(!fallback&&monday))};
   if(new Set([localStart,fallback,monday].filter(Boolean)).size>1)result.reviewDate=true;
   if(people.size===1)result.student=[...people][0];
   return JSON.stringify(result);

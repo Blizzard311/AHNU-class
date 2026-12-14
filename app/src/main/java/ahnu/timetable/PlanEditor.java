@@ -133,11 +133,11 @@ final class PlanEditor {
             if(!end.isAfter(start)){Toast.makeText(a,"结束时间需晚于开始时间，且在同一天",Toast.LENGTH_LONG).show();return;}
             long fromTime=Planner.millis(date,start),toTime=Planner.millis(date,end);
             String id=entry==null?"manual:"+UUID.randomUUID():entry.key;
-            Planner.Entry conflict=ui.overlap(id,fromTime,toTime);
+            Agenda.Item conflict=ui.overlap(id,fromTime,toTime);
             Runnable save=()->save(d,id,name,place,fromTime,toTime);
             if(!bound&&!kind.equals(Planner.NOTE)&&conflict!=null&&
                 (entry==null||entry.item.start!=fromTime||entry.item.end!=toTime)){
-                Agenda.Item other=conflict.item;
+                Agenda.Item other=conflict;
                 new AlertDialog.Builder(a).setTitle("时间有重叠")
                     .setMessage(other.title+"  "+Agenda.clock(other.start)+"–"+Agenda.clock(other.end)+"，仍要保留两项安排吗？")
                     .setNegativeButton("修改时间",null).setPositiveButton("仍然保存",(dialog,w)->save.run()).show();
@@ -154,6 +154,6 @@ final class PlanEditor {
             d.dismiss();ui.itemChanged(date);
             boolean past=minutes>=0&&fromTime-minutes*60000L<=System.currentTimeMillis();
             Toast.makeText(a,past?"已保存，提醒时间已过":"已保存到AHNU class",Toast.LENGTH_SHORT).show();
-            if(minutes>=0&&!past)a.checkAlerts(false);
+            if(minutes>=0&&!past)a.checkAlerts(false,!bound);
     }
 }

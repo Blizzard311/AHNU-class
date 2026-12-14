@@ -42,6 +42,7 @@ final class NativeScreen {
     private int returnY;
     private LocalDate displayed;
     private String pendingMonday="";
+    private boolean pendingMondayExplicit;
     private int subtext,divider,clay,apricot,sage,leaf;
     private int mainButton(){return dark?0xff3e62aa:PRIMARY;}
     void agenda(Agenda snapshot,boolean error){
@@ -109,7 +110,7 @@ final class NativeScreen {
         if(data!=null||archived!=null)a.remember(null,enabled,skipped,future,data!=null&&archived==null,false,false);
     }
     private void finishReview(){
-        archived=data;data=null;remember();pendingMonday="";previewed.clear();
+        archived=data;data=null;remember();pendingMonday="";pendingMondayExplicit=false;previewed.clear();
         choosing=adjusting=showFinished=false;limit=24;
     }
     private void reopen(){
@@ -153,7 +154,7 @@ final class NativeScreen {
         busy=false;
         switch(type){
             case "parsed":
-                monday=current.monday;loadRules();save();pendingMonday="";
+                monday=current.monday;loadRules();save();pendingMonday="";pendingMondayExplicit=false;
                 data=current;archived=null;
                 if(o.optBoolean("rebase")){
                     a.remember(o.optString("copy"),enabled,skipped,future,true,false,false);
@@ -169,11 +170,14 @@ final class NativeScreen {
                 viewing=null;go(0);say("已保存到AHNU class · 共 "+current.courses.size()+" 门课");break;
             case "collected":{
                 String start=o.optString("monday");
-                if(!start.isEmpty()){
+                boolean explicit=o.optBoolean("explicitMonday");
+                boolean disagrees=!start.isEmpty()&&!pendingMonday.isEmpty()&&!start.equals(pendingMonday);
+                if(!start.isEmpty()&&(!pendingMondayExplicit||explicit)){
                     try{
                         LocalDate date=LocalDate.parse(start);
-                        if(date.getDayOfWeek()==DayOfWeek.MONDAY && date.getYear()>=2000 && date.getYear()<=2100)
-                            pendingMonday=start;
+                        if(date.getDayOfWeek()==DayOfWeek.MONDAY && date.getYear()>=2000 && date.getYear()<=2100){
+                            pendingMonday=start;pendingMondayExplicit=explicit;
+                        }
                         else say("请核对第一周的日期");
                     }catch(DateTimeException ex){say("请核对第一周的日期");}
                 }
@@ -181,9 +185,9 @@ final class NativeScreen {
                 if(!incoming.isEmpty()){
                     String date=pendingMonday.isEmpty()?monday.toString():pendingMonday;
                     boolean guessed=pendingMonday.isEmpty();
-                    pendingMonday="";busy=true;
+                    pendingMonday="";pendingMondayExplicit=false;busy=true;
                     a.action(json("action","parse","text",incoming,"monday",date,"guessed",guessed,
-                        "reviewDate",o.optBoolean("reviewDate"),"student",o.optString("student")));
+                        "reviewDate",disagrees||o.optBoolean("reviewDate"),"student",o.optString("student")));
                 }
                 break;
             }
@@ -235,7 +239,7 @@ final class NativeScreen {
         area.addView(mark,new FrameLayout.LayoutParams(dp(23),dp(23),Gravity.CENTER));
         tap(area,action);return area;
     }
-    void resetRead(){pendingMonday="";}
+    void resetRead(){pendingMonday="";pendingMondayExplicit=false;}
     private void tap(View v,Runnable onClick){
         v.setFocusable(true);
         if(v instanceof LinearLayout || v instanceof FrameLayout){
@@ -442,7 +446,10 @@ final class NativeScreen {
         preferences=PlannerStore.settings(a);
         plan=PlannerStore.make(catalog(),bells,clocks,preferences);
         usingLocal=stage!=6&&(catalog()!=null||!plan.entries.isEmpty());
-        book=usingLocal?plan.agenda:device;
+        if(usingLocal&&catalog()==null&&!device.all.isEmpty()){
+            List<Agenda.Item> combined=new ArrayList<>(device.all);
+            combined.addAll(plan.agenda.all);book=new Agenda(combined);
+        }else book=usingLocal?plan.agenda:device;
     }
     private void tile(LinearLayout parent,String glyph,String label,int color,int fill,Runnable action){
         if(parent.getChildCount()>0)gap(parent,8);
@@ -495,7 +502,7 @@ final class NativeScreen {
             LinearLayout actions=row();body.addView(actions);
             grow(actions,button("更新课表",15,accent,card,()->openPortal(false)));
             gap(actions,10);grow(actions,button("日历与 ICS",15,accent,card,this::review));
-        }else if(!a.calendarAccess()&&!usingLocal){
+        }else if(!a.calendarAccess()){
             space(body,12);
             body.addView(button("查看以前写入的AHNU class日历",14,accent,card,()->{busy=true;a.action(json("action","readCalendar"));}));
         }
@@ -510,7 +517,7 @@ final class NativeScreen {
         shortcuts.addView(button("导入说明",14,accent,0,this::help));
     }
     private void clearDraft(){
-        data=null;archived=null;viewing=null;usingLocal=false;book=device;enabled.clear();skipped.clear();previewed.clear();pendingMonday="";
+        data=null;archived=null;viewing=null;usingLocal=false;book=device;enabled.clear();skipped.clear();previewed.clear();pendingMonday="";pendingMondayExplicit=false;
         device=Agenda.EMPTY;a.action(json("action","clear"));
     }
     private String seasonName(boolean winter){return winter?"冬令时":"夏令时";}
@@ -590,7 +597,15 @@ final class NativeScreen {
             lesson(surface(),next,true);
         }
     }
-    Planner.Entry overlap(String key,long start,long end){return plan.overlap(key,start,end);}
+    Agenda.Item overlap(String key,long start,long end){
+        Planner.Entry current=plan.overlap(key,start,end);
+        if(current!=null)return current.item;
+        if(catalog()==null)for(Agenda.Item item:device.all){
+            if(item.start>=end)break;
+            if(item.end>start)return item;
+        }
+        return null;
+    }
     private void lesson(LinearLayout box,Agenda.Item item,boolean jump){
         if(box.getChildCount()>0)divide(box);
         boolean past=item.end<=shownAt,active=item.active(shownAt);
@@ -1040,6 +1055,8 @@ final class NativeScreen {
         option(dates,"移除本学期已写入的课次","",red,()->{busy=true;a.action(json("action","remove","monday",monday.toString()));});
         hint("首周为 "+monday+"。只移除「课序 · 安师大」里由AHNU class直接写入的日程，包含旧版。");
         title("教务与隐私",null,null);LinearLayout prefs=surface();
+        option(prefs,"检查更新","",accent,a::checkUpdate);
+        if(AppUpdate.apk(a).isFile())option(prefs,"安装已下载更新","",accent,a::offerInstall);
         if(data!=null||archived!=null||a.hasCopy())option(prefs,"清除本机课表","",red,()->new AlertDialog.Builder(a)
             .setTitle("清除本机课表？").setMessage("将删除课表、勾选和单次课程修改。单独添加的提醒及已写入手机日历的日程会保留。")
             .setNegativeButton("取消",null).setPositiveButton("清除课表",(d,w)->{clearDraft();go(0);}).show());
@@ -1147,14 +1164,14 @@ final class NativeScreen {
     }
     private void showEntry(Planner.Entry e){
         Agenda.Item item=e.item;
+        boolean manual=e.row==null;
         String detail=item.date+"  "+weekday(item.date)+"   "+Agenda.clock(item.start)+"–"+Agenda.clock(item.end)
             +(item.place.isEmpty()?"":"\n"+item.place)+(item.description.isEmpty()?"":"\n"+item.description)
             +"\n\nAHNU class提醒  ·  "+PlanEditor.lead(e.before);
-        if(e.before>=0)detail+="\n"+stamp(e.reminder())+(!Alerts.enabled(a,Alerts.LESSON)?"  ·  通知未开启":"");
-        Planner.Entry other=overlap(e.key,item.start,item.end);
-        if(!e.type.equals(Planner.NOTE)&&other!=null)detail+="\n与「"+other.item.title+"」时间重叠";
+        if(e.before>=0)detail+="\n"+stamp(e.reminder())+(!Alerts.enabled(a,manual?Alerts.MANUAL:Alerts.LESSON)?"  ·  通知未开启":"");
+        Agenda.Item other=overlap(e.key,item.start,item.end);
+        if(!e.type.equals(Planner.NOTE)&&other!=null)detail+="\n与「"+other.title+"」时间重叠";
         if(e.type.equals(Planner.ROOM))detail+="\n原教室  ·  "+e.row.lesson.campus+" "+e.row.lesson.room;
-        boolean manual=e.row==null;
         AlertDialog.Builder dialog=new AlertDialog.Builder(a).setTitle(e.type+" · "+item.title).setMessage(detail)
             .setPositiveButton(manual?"编辑":"换教室与提醒",(d,w)->edit(e));
         if(e.edit!=null)dialog.setNegativeButton(manual?"删除":"恢复原课次",(d,w)->new AlertDialog.Builder(a)
@@ -1164,7 +1181,7 @@ final class NativeScreen {
                 PlannerStore.remove(a,e.key);itemChanged(item.date);
             }).show());
         else dialog.setNegativeButton("关闭",null);
-        if(manual)dialog.setNeutralButton("添加到日历",(d,w)->a.addToCalendar(item,e.type));
+        if(manual)dialog.setNeutralButton("添加到日历",(d,w)->a.addToCalendar(item,e.type,e.key));
         else dialog.setNeutralButton("另加补课",(d,w)->new PlanEditor(this,null,Planner.MAKEUP,item.date,item.title).show());
         dialog.show();
     }
@@ -1184,7 +1201,7 @@ final class NativeScreen {
     }
     private void reminderPage(){
         long now=System.currentTimeMillis();
-        boolean notify=Alerts.enabled(a,Alerts.LESSON),ring=Alerts.enabled(a,Alerts.WAKE),exact=Alerts.exact(a);
+        boolean notify=Alerts.enabled(a,Alerts.LESSON)&&Alerts.enabled(a,Alerts.MANUAL),ring=Alerts.enabled(a,Alerts.WAKE),exact=Alerts.exact(a);
         boolean wake=wakeRequested(),hasReminders=preferences.before>=0||Planner.next(plan.notifications,now)!=null;
         boolean needNotifications=!notify&&hasReminders||!ring&&wake;
         if(needNotifications||!exact&&(wake||hasReminders)){
