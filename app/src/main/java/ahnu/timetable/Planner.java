@@ -122,8 +122,11 @@ public final class Planner {
     public static List<Signal> due(List<Signal> list,long at,long now){
         List<Signal> out=new ArrayList<>();
         if(at<=0||at>now+2000)return out;
-        for(Signal s:list)if(s.at>=at&&s.at<=Math.max(at,now)&&s.entry.item.end>now&&
-            (!s.wake||now<s.entry.item.start+60000L)&&now-s.at<30*60000L)out.add(s);
+        for(Signal s:list)if(s.at>=at&&s.at<=Math.max(at,now)&&s.entry.item.end>now){
+            boolean recent=now-s.at<30*60000L;
+            // Ordinary reminders are still useful before the event, even after delayed delivery.
+            if(s.wake?recent&&now<s.entry.item.start+60000L:recent||now<s.entry.item.start)out.add(s);
+        }
         return out;
     }
 }

@@ -231,8 +231,30 @@ final class CalendarStore {
             }
         }
     }
+    /** Different first-Monday keys must not silently create a second copy of the same lesson. */
+    private void checkOtherTermDuplicates(long cal,List<Schedule.Event> events){
+        if(cal<0||events.isEmpty())return;
+        CalendarCollisionIndex index=new CalendarCollisionIndex(events);
+        if(index.empty())return;
+        String selection=Events.CALENDAR_ID+"=? AND "+Events.DELETED+"=0 AND "+Events.CUSTOM_APP_PACKAGE+
+            " IN (?,?) AND "+Events.CUSTOM_APP_URI+" LIKE ? AND "+Events.DTSTART+">=? AND "+Events.DTSTART+"<?";
+        try(Cursor old=resolver.query(Events.CONTENT_URI,new String[]{Events.CUSTOM_APP_URI,Events.DTSTART},
+                selection,new String[]{Long.toString(cal),app,calendarKey,PREFIX+"%",
+                    Long.toString(index.start()),Long.toString(index.end())},null)){
+            if(old==null)throw new IllegalStateException("未能核对旧课次，请稍后再试");
+            while(old.moveToNext()){
+                String tag=old.getString(0);
+                if(tag==null||!tag.startsWith(PREFIX))continue;
+                Schedule.Event duplicate=index.duplicate(tag.substring(PREFIX.length()),old.getLong(1));
+                if(duplicate!=null)throw new IllegalStateException("没有写入日历。旧首周下已有「"+duplicate.title+"」"+
+                    Agenda.day(duplicate.start)+" "+Agenda.clock(duplicate.start)+" 的课次。请去「已写入的课次」核对旧记录，或取消勾选这次课后再同步。");
+            }
+        }
+    }
     Plan inspect(Schedule schedule,List<Schedule.Event> events){
-        return new Plan(read(calendar(false),schedule.monday,true),events,schedule,System.currentTimeMillis());
+        long cal=calendar(false);
+        checkOtherTermDuplicates(cal,events);
+        return new Plan(read(cal,schedule.monday,true),events,schedule,System.currentTimeMillis());
     }
     private void commit(ArrayList<ContentProviderOperation> batch)throws Exception{
         if(batch.isEmpty())return;
@@ -247,6 +269,7 @@ final class CalendarStore {
     String write(LocalDate monday,List<Schedule.Event> events,Plan expected)throws Exception{
         if(events.isEmpty())throw new IllegalArgumentException("请选择课次");
         long cal=calendar(true);
+        checkOtherTermDuplicates(cal,events);
         Map<String,Entry> all=read(cal,monday,true);
         if(expected!=null)expected.validate(all,events);
         ArrayList<ContentProviderOperation> ops=new ArrayList<>();

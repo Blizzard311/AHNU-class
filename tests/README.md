@@ -90,3 +90,9 @@ Android 端验收：同一首周导入合成的两周课表，再读取仅剩一
 ## 提醒通知设置、重新读取及手动日历备注
 
 在上述 JVM 编译命令增加 `"$src/ExportSelection.java" tests/ExportSelectionTest.java` 后运行 `java -cp build/check ahnu.timetable.ExportSelectionTest`。真机验收：仅关闭手动提醒的通知类别，添加一条未来考试，提醒页应有相应提示；点「去开启」应进入该类别，课程通知不受影响。另在临时日历写入带备注的手动事件，验证备注可见；编辑备注后再次写入应更新原条目，不新增重复事件。不要用正式日历做测试。
+
+## 更正首周后的重复课次及延迟提醒
+
+在 JVM 编译命令添加 `"$src/CalendarCollisionIndex.java" tests/CalendarCollisionTest.java`，运行 `java -cp build/check ahnu.timetable.CalendarCollisionTest`。该用例复现更正首周后同课程、同日期、同节次具有不同的历史标记，另覆盖同学期更新、异日课和手动事件不误拦。PlannerTest 检查开始前的迟到提醒仍可送达、开始后过期的提醒不补发、起床闹钟的原限制不变。
+
+系统验收：先用合成课表写入测试日历，再更正首周并尝试同步重叠课次。应提示旧记录且整批不写入；核对旧记录仍在，且未影响手动日程或其他日历。迟到提醒需在独立测试机验证系统实际投递。

@@ -78,7 +78,10 @@ public final class PlannerTest {
             check(Planner.due(near,at,at).size()==1);
             check(Planner.due(near,at,at+1000).size()==2);
         }catch(ReflectiveOperationException e){throw new AssertionError(e);}
-        check(Planner.due(p.notifications,t(0,"07:30"),t(0,"08:01")).isEmpty());
+        check(Planner.due(p.notifications,t(0,"07:30"),t(0,"08:01")).stream()
+            .map(signal->signal.entry.key).toList().equals(List.of("manual:exam")));
+        check(Planner.due(p.notifications,t(0,"07:30"),t(0,"08:31")).isEmpty());
+        check(Planner.due(p.wakes,t(0,"07:30"),t(0,"08:01")).isEmpty());
         check(Planner.due(p.notifications,t(0,"07:30"),t(0,"07:00")).isEmpty());
         check(Planner.due(p.wakes,t(0,"07:30"),t(0,"07:31")).size()==1);
         check(Planner.due(p.wakes,t(1,"13:45"),t(1,"14:02")).isEmpty());
