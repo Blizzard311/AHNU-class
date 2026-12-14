@@ -62,7 +62,13 @@ public final class MainActivity extends Activity {
     private Schedule schedule;
     private CalendarStore store;
     private Runnable afterPermission;
+    private static final String STATE_ICS = "pendingIcsToken";
     private String pendingIcs;
+    private PendingIcs icsDrafts;
+    @Override protected void onSaveInstanceState(Bundle out){
+        super.onSaveInstanceState(out);
+        if(pendingIcs!=null)out.putString(STATE_ICS,pendingIcs);
+    }
     private int jobs;
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     private String asset(String key){
@@ -94,6 +100,8 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
+        icsDrafts=new PendingIcs(new File(getNoBackupFilesDir(),"ics-exports"));
+        if(state!=null)pendingIcs=state.getString(STATE_ICS);
         prefs=getSharedPreferences("options",MODE_PRIVATE);
         store=new CalendarStore(this);
         root=new FrameLayout(this);
@@ -414,8 +422,8 @@ public final class MainActivity extends Activity {
                         };
                         if(!shift&&parsed.needsReplacementConfirmation(prior)){
                             confirm("本次课表可能不完整",
-                                "本次只读到 "+parsed.courses.size()+" 门，部分课程缺失或解析失败。取消会保留上次课表和提醒。"+
-                                "\n\n仍要用本次结果替换吗？","仍然替换",saveParsed);
+                                "本次读到 "+parsed.courses.size()+" 门，课程或课次可能有变动，也可能没有读全。"+
+                                parsed.replacementDetails(prior)+"\n\n取消会保留上次课表和提醒。仍要替换吗？","仍然替换",saveParsed);
                         }else saveParsed.run();
                     });
                 });
@@ -475,10 +483,17 @@ public final class MainActivity extends Activity {
                     "写入日历",()->access(()->review(s,events,warning+range,true)));
         }else{
             Runnable export=()->{
-                pendingIcs=CourseCalendar.ics(events);
-                Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                        .setType("text/calendar").putExtra(Intent.EXTRA_TITLE,"AHNU class-"+s.monday+".ics");
-                try{startActivityForResult(i,SAVE);}catch(Exception e){pendingIcs=null;fail(e);}
+                if(pendingIcs!=null){say("请先完成或取消上一次导出");return;}
+                try{
+                    pendingIcs=icsDrafts.stage(CourseCalendar.ics(events));
+                    Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                            .setType("text/calendar").putExtra(Intent.EXTRA_TITLE,"AHNU class-"+s.monday+".ics");
+                    startActivityForResult(i,SAVE);
+                }catch(Exception e){
+                    icsDrafts.discard(pendingIcs);
+                    pendingIcs=null;
+                    fail(e);
+                }
             };
             if(conflict)confirm("仍然导出？",warning+"请确认是否保留冲突的日程。","导出",export);
             else export.run();
@@ -525,14 +540,22 @@ public final class MainActivity extends Activity {
     @Override protected void onActivityResult(int req,int code,Intent data){
         super.onActivityResult(req,code,data);
         if(req!=SAVE)return;
-        String body=pendingIcs;pendingIcs=null;
-        if(code!=RESULT_OK || data==null || data.getData()==null){cancel();return;}
-        if(body==null){fail(new IllegalStateException("请重新导出"));return;}
+        String token=pendingIcs;pendingIcs=null;
+        if(code!=RESULT_OK || data==null || data.getData()==null){
+            icsDrafts.discard(token);
+            cancel();
+            return;
+        }
+        if(token==null){fail(new IllegalStateException("没有找到待保存的课表，请重新导出"));return;}
+        Uri destination=data.getData();
         task("正在保存 ICS…",()->{
-            try(OutputStream out=getContentResolver().openOutputStream(data.getData(),"wt")){
-                if(out==null)throw new IOException();
-                out.write(body.getBytes(StandardCharsets.UTF_8));
-            }
+            try{
+                byte[] bytes=icsDrafts.read(token);
+                try(OutputStream out=getContentResolver().openOutputStream(destination,"wt")){
+                    if(out==null)throw new IOException();
+                    out.write(bytes);
+                }
+            }finally{icsDrafts.discard(token);}
             send("info",json("message","ICS 已保存，请用日历打开文件后确认导入"));
         });
     }

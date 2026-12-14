@@ -80,3 +80,9 @@ python tests/collect_test.py
 未在 Galaxy S25 Ultra、Android 16 或三星日历上执行。锁屏和省电环境下的真实响铃、系统重启后的提醒恢复、第三方日历导入 ICS、系统文件选择器保存和校方网页实际登录需要在对应环境验证。没有使用 Android Studio 图形界面运行 Gradle 构建。
 
 复测教务登录时，点「教务登录」，看到学生首页后点左上角关闭，再立即点同一个入口。若再次出现表单，请注意是否曾经先显示首页、是否有页面提示。无需提供密码、验证码、Cookie 或带身份信息的截图。
+
+## 同学期刷新与 ICS 恢复回归
+
+`RefreshAndIcsTest` 检查同课程编号少读一周、连堂缩短、只换教室、课次延长、切换学期，以及用新实例取回暂存 ICS、取消清理和失效草稿清理。运行上面的 JVM 编译命令时追加 `"$src/PendingIcs.java" tests/RefreshAndIcsTest.java`，随后运行 `java -cp build/check ahnu.timetable.RefreshAndIcsTest`。
+
+Android 端验收：同一首周导入合成的两周课表，再读取仅剩一周的同编号课表。取消后保留两周和原提醒；明确替换后只保留读到的课次，不写手机日历。另打开 ICS 保存选择器，退到后台让 Android 回收应用进程（不要强行停止），选择保存并核对文件中的课次。取消时不应生成导出文件。JVM 用例不代替系统选择器端到端验收。

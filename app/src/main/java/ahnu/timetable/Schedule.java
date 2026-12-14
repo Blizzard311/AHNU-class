@@ -26,7 +26,31 @@ public final class Schedule {
         Set<String> received=new HashSet<>();
         for(Course c:courses) received.add(c.code);
         for(Course c:previous.courses) if(!received.contains(c.code)) return true;
-        return false;
+        return !missingMeetings(previous).isEmpty();
+    }
+    /** Each lost dated occurrence is counted once, even if its duration has shortened. */
+    List<Row> missingMeetings(Schedule previous){
+        if(previous==null||!monday.equals(previous.monday))return Collections.emptyList();
+        Map<String,Integer> latest=new HashMap<>();
+        for(Row row:rows)if(row.course.selectable())latest.merge(row.id,row.lesson.last,Math::max);
+        Map<String,Row> missing=new LinkedHashMap<>();
+        for(Row old:previous.rows)if(old.course.selectable()&&latest.getOrDefault(old.id,0)<old.lesson.last)
+            missing.put(old.id,old);
+        return new ArrayList<>(missing.values());
+    }
+    String replacementDetails(Schedule previous){
+        List<Row> lost=missingMeetings(previous);
+        if(lost.isEmpty())return "";
+        Map<String,Integer> counts=new LinkedHashMap<>();
+        for(Row old:lost)counts.merge(old.course.title,1,Integer::sum);
+        StringBuilder out=new StringBuilder("\n\n和上次相比，少了或缩短了 "+lost.size()+" 次课：");
+        int shown=0;
+        for(Map.Entry<String,Integer> group:counts.entrySet()){
+            if(shown==5){out.append("\n另有 ").append(counts.size()-shown).append(" 门受影响");break;}
+            shown++;
+            out.append("\n").append(group.getKey()).append(" · ").append(group.getValue()).append(" 次");
+        }
+        return out.toString();
     }
     public final List<Row> rows=new ArrayList<>();
     public int scheduledCount(){
