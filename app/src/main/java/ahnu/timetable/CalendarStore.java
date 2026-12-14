@@ -114,6 +114,7 @@ final class CalendarStore {
         ContentValues v=new ContentValues();
         v.put(Events.CALENDAR_ID,cal);v.put(Events.CUSTOM_APP_PACKAGE,app);v.put(Events.CUSTOM_APP_URI,tag);
         v.put(Events.TITLE,type+" · "+item.title);v.put(Events.EVENT_LOCATION,item.place);
+        v.put(Events.DESCRIPTION,item.description);
         v.put(Events.DTSTART,item.start);v.put(Events.DTEND,item.end);v.put(Events.EVENT_TIMEZONE,TZ);
         if(existing<0){
             v.put(Events.HAS_ALARM,0); // The app's own reminder is independent.

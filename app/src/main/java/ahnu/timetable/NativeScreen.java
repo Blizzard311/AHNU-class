@@ -147,13 +147,14 @@ final class NativeScreen {
         monday=date;loadRules();save();draw();
     }
     private String selectionKey(Schedule.Row r){
-        return r.course.code+"/"+r.lesson.week+"/"+r.lesson.date.getDayOfWeek().getValue()+"/"+r.slot;
+        return ExportSelection.key(r);
     }
     void receive(String type,JSONObject o,Schedule current){
         if(busy && type.equals("collected"))return;
         busy=false;
         switch(type){
-            case "parsed":
+            case "parsed":{
+                Schedule previous=catalog();
                 monday=current.monday;loadRules();save();pendingMonday="";pendingMondayExplicit=false;
                 data=current;archived=null;
                 if(o.optBoolean("rebase")){
@@ -162,12 +163,14 @@ final class NativeScreen {
                     break;
                 }
                 dateNotes(data,o.optBoolean("guessed"),o.optBoolean("reviewDate"));
-                enabled.clear();skipped.clear();limit=24;
+                boolean sameTerm=previous!=null&&previous.monday.equals(current.monday);
+                ExportSelection.keep(previous,current,enabled,skipped);
+                limit=24;
                 choosing=false;adjusting=false;showFinished=false;
-                for(AhnuCourseParser.Course c:data.courses)if(c.selectable())enabled.add(c.code);
-                future=true;
+                if(!sameTerm)future=true;
                 a.remember(o.optString("copy"),enabled,skipped,future,true,o.optBoolean("guessed"),o.optBoolean("reviewDate"));
                 viewing=null;go(0);say("已保存到AHNU class · 共 "+current.courses.size()+" 门课");break;
+            }
             case "collected":{
                 String start=o.optString("monday");
                 boolean explicit=o.optBoolean("explicitMonday");
@@ -1201,13 +1204,20 @@ final class NativeScreen {
     }
     private void reminderPage(){
         long now=System.currentTimeMillis();
-        boolean notify=Alerts.enabled(a,Alerts.LESSON)&&Alerts.enabled(a,Alerts.MANUAL),ring=Alerts.enabled(a,Alerts.WAKE),exact=Alerts.exact(a);
-        boolean wake=wakeRequested(),hasReminders=preferences.before>=0||Planner.next(plan.notifications,now)!=null;
-        boolean needNotifications=!notify&&hasReminders||!ring&&wake;
-        if(needNotifications||!exact&&(wake||hasReminders)){
+        boolean lessonEnabled=Alerts.enabled(a,Alerts.LESSON),manualEnabled=Alerts.enabled(a,Alerts.MANUAL);
+        boolean ring=Alerts.enabled(a,Alerts.WAKE),exact=Alerts.exact(a);
+        boolean wake=wakeRequested(),lesson=preferences.before>=0,manual=false;
+        for(Planner.Signal s:plan.notifications)if(s.at>now){
+            if(s.entry.row==null)manual=true;else lesson=true;
+        }
+        boolean noLesson=lesson&&!lessonEnabled,noManual=manual&&!manualEnabled,noWake=wake&&!ring;
+        boolean needsExact=!exact&&(wake||lesson||manual);
+        if(noLesson||noManual||noWake||needsExact){
             LinearLayout access=surface();
-            if(needNotifications)lineItem(access,"通知未开启","开启后才能接收提醒或关闭响铃","去开启",clay,apricot,()->a.checkAlerts(!ring&&wake));
-            if(!exact)lineItem(access,"闹钟和提醒权限",wake?"未开启，起床闹钟暂不响铃":"普通通知可能延后","去开启",clay,apricot,()->a.openPermission(true));
+            if(noLesson)lineItem(access,"课程通知未开启","课程提醒暂不会送达","去开启",clay,apricot,()->a.openNotificationSettings(Alerts.LESSON));
+            if(noManual)lineItem(access,"手动提醒通知未开启","补课、考试及手动提醒暂不会送达","去开启",clay,apricot,()->a.openNotificationSettings(Alerts.MANUAL));
+            if(noWake)lineItem(access,"起床闹钟通知未开启","开启后才能接收和关闭响铃","去开启",clay,apricot,()->a.openNotificationSettings(Alerts.WAKE));
+            if(needsExact)lineItem(access,"闹钟和提醒权限",wake?"未开启，起床闹钟暂不响铃":"普通通知可能延后","去开启",clay,apricot,()->a.openPermission(true));
             space(body,10);
         }
         LinearLayout course=surface();
@@ -1239,11 +1249,12 @@ final class NativeScreen {
         List<Planner.Signal> upcoming=new ArrayList<>();
         for(Planner.Signal s:plan.notifications)if(s.at>now)upcoming.add(s);
         if(!upcoming.isEmpty()){
-            title(notify?"接下来的提醒":"待开启的提醒",upcoming.size()+" 项",null);
+            title("接下来的提醒",upcoming.size()+" 项",null);
             LinearLayout alarms=surface();
             for(Planner.Signal s:upcoming.subList(0,Math.min(3,upcoming.size()))){
                 Planner.Entry e=s.entry;
-                lineItem(alarms,e.item.title,stamp(s.at)+"  ·  "+PlanEditor.lead(e.before),s.label(),sage,leaf,()->showEntry(e));
+                boolean on=e.row==null?manualEnabled:lessonEnabled;
+                lineItem(alarms,e.item.title,stamp(s.at)+"  ·  "+PlanEditor.lead(e.before)+(on?"":"  ·  通知未开启"),s.label(),sage,leaf,()->showEntry(e));
             }
             if(upcoming.size()>3)alarms.addView(button("查看全部 "+upcoming.size()+" 项提醒",14,accent,0,()->{
                 String[] names=new String[upcoming.size()];

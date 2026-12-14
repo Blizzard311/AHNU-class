@@ -86,3 +86,7 @@ python tests/collect_test.py
 `RefreshAndIcsTest` 检查同课程编号少读一周、连堂缩短、只换教室、课次延长、切换学期，以及用新实例取回暂存 ICS、取消清理和失效草稿清理。运行上面的 JVM 编译命令时追加 `"$src/PendingIcs.java" tests/RefreshAndIcsTest.java`，随后运行 `java -cp build/check ahnu.timetable.RefreshAndIcsTest`。
 
 Android 端验收：同一首周导入合成的两周课表，再读取仅剩一周的同编号课表。取消后保留两周和原提醒；明确替换后只保留读到的课次，不写手机日历。另打开 ICS 保存选择器，退到后台让 Android 回收应用进程（不要强行停止），选择保存并核对文件中的课次。取消时不应生成导出文件。JVM 用例不代替系统选择器端到端验收。
+
+## 提醒通知设置、重新读取及手动日历备注
+
+在上述 JVM 编译命令增加 `"$src/ExportSelection.java" tests/ExportSelectionTest.java` 后运行 `java -cp build/check ahnu.timetable.ExportSelectionTest`。真机验收：仅关闭手动提醒的通知类别，添加一条未来考试，提醒页应有相应提示；点「去开启」应进入该类别，课程通知不受影响。另在临时日历写入带备注的手动事件，验证备注可见；编辑备注后再次写入应更新原条目，不新增重复事件。不要用正式日历做测试。

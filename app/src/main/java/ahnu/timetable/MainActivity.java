@@ -273,6 +273,17 @@ public final class MainActivity extends Activity {
         return checkSelfPermission(Manifest.permission.READ_CALENDAR)==PackageManager.PERMISSION_GRANTED &&
                checkSelfPermission(Manifest.permission.WRITE_CALENDAR)==PackageManager.PERMISSION_GRANTED;
     }
+    void openNotificationSettings(String channel){
+        Alerts.channels(this);
+        NotificationManager manager=getSystemService(NotificationManager.class);
+        if(manager.areNotificationsEnabled()){
+            Intent i=new Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName())
+                .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID,channel);
+            try{startActivity(i);return;}catch(ActivityNotFoundException|SecurityException ignored){}
+        }
+        openPermission(false);
+    }
     void checkAlerts(boolean wake){checkAlerts(wake,false);}
     void checkAlerts(boolean wake,boolean manual){
         Alerts.channels(this);
@@ -281,9 +292,10 @@ public final class MainActivity extends Activity {
             prefs.edit().putBoolean("askedPost",true).apply();
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},76);
         }else if(!Alerts.enabled(this,wake?Alerts.WAKE:manual?Alerts.MANUAL:Alerts.LESSON)){
+            String channel=wake?Alerts.WAKE:manual?Alerts.MANUAL:Alerts.LESSON;
             new AlertDialog.Builder(this).setTitle("开启AHNU class通知")
                 .setMessage("设置已保存。请允许通知，并开启对应的通知类别，才能收到提醒或关闭响铃。")
-                .setNegativeButton("稍后",null).setPositiveButton("通知设置",(d,w)->openPermission(false)).show();
+                .setNegativeButton("稍后",null).setPositiveButton("通知设置",(d,w)->openNotificationSettings(channel)).show();
         }else if(wake&&!Alerts.exact(this))askExact();
     }
     private void askExact(){
