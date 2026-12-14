@@ -52,7 +52,7 @@
       const i=lines.findIndex(s=>/^(?:课程(?:代码|编号)[: ]*)?\d{8}(?!\d)/.test(s));
       if(i>0){
         let j=i-1;
-        while(j>0 && /^(?:[【(]? *(?:重修|免听) *[】)]? *){1,2}$/.test(lines[j]))j--;
+        while(j>0 && /^(?:(?:课程)?(?:标签|标记)\s*:\s*)?(?:(?:\((?:重修|免听)(?:[\s/、,·]*(?:重修|免听))*\)|\[(?:重修|免听)(?:[\s/、,·]*(?:重修|免听))*\]|【(?:重修|免听)(?:[\s/、,·]*(?:重修|免听))*】|重修|免听)[\s/、,·]*)+$/.test(lines[j]))j--;
         readBanner(lines.slice(0,j));
         const part=lines.slice(j).join('\n');
         if(part.length>text.length && part.length<=200000){

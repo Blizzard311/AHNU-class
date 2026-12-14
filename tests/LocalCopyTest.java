@@ -39,6 +39,13 @@ public final class LocalCopyTest {
         Schedule withoutZero = Schedule.parse(raw+"\n"+zero,date);
         check(withoutZero.courses.size()==all.courses.size()&&withoutZero.needsReplacementConfirmation(all));
         check(LocalTimetable.decode(LocalTimetable.encode(withoutZero),null).courses.size()==all.courses.size());
+        String flagged="高等数学B(I)\n课程标签：【免听/重修】\n11212420 公共基础课程\n总课时(1)已安排课时(1)\n授课教师：周老师\n1周 周三 第一节 赭山校区 教学楼1201 周老师【免听】";
+        Schedule labels=Schedule.parse(ImportTest.sample+"\n"+flagged+"\n"+web,date);
+        check(labels.courses.size()==3 && labels.warnings.isEmpty());
+        check(labels.courses.get(1).title.equals("高等数学B(I)") && labels.courses.get(1).exempt && labels.courses.get(1).retake);
+        check(labels.courses.get(1).lessons.get(0).teacher.equals("周老师"));
+        check(labels.courses.get(1).lessons.get(0).room.equals("教学楼1201"));
+        check(!labels.courses.get(2).exempt);
         String blob=LocalTimetable.encode(all);
         byte[] bytes=Base64.getDecoder().decode(blob);
         String plain=new String(bytes,StandardCharsets.UTF_8);

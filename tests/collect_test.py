@@ -41,11 +41,13 @@ with sync_playwright() as p:
     assert json.loads(fixture('<div>起始日期 2026-8-31</div>'+box+lesson))["reviewDate"] is True
     assert "reviewDate" not in json.loads(fixture('<div>起始日期 2027-2-22</div>'+box+lesson))
     assert json.loads(fixture(lesson.replace("示例课</div>", "示例课</div><div>免听 重修</div>")))["text"].startswith("示例课\n免听 重修\n")
+    flagged=lesson.replace("示例课</div>", "示例课</div><div>课程标签：【免听/重修】</div>")
+    assert json.loads(fixture(flagged))["text"].startswith("示例课\n课程标签:【免听/重修】\n")
     tagged=lesson.replace("示例课</div>", "示例课</div><div>重修</div><div>免听</div>")
     result=json.loads(fixture('<div>学生(123456789)</div>'+tagged+lesson.replace("90514180","11212420")))
     assert result["text"].startswith("示例课\n重修\n免听\n90514180")
     assert "123456789" not in result["text"] and "11212420" in result["text"]
-    assert json.loads(fixture(lesson.replace("90514180","课程代码：０７５１４１８０")))["text"].startswith("示例课\n课程代码:90514180")
+    assert json.loads(fixture(lesson.replace("90514180","课程代码：０７５１４１８０")))["text"].startswith("示例课\n课程代码:07514180")
     assert json.loads(fixture('<div>２０２６－２０２７－２</div>'+lesson))["monday"]=="2027-02-22"
     assert json.loads(fixture('<div style="display:none">起始日期 2026-8-31</div>'+box+lesson))["monday"]=="2027-02-22"
     assert fixture('<div style="display:none">'+lesson+'</div>')==""
@@ -77,4 +79,4 @@ with sync_playwright() as p:
     page.goto("https://example.invalid/test")
     assert fixture(lesson)==''
     browser.close()
-    print("41 browser assertions passed")
+    print("42 browser assertions passed")

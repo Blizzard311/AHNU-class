@@ -13,7 +13,6 @@ import ahnu.timetable.CourseCalendar.TimeRange;
 public final class Schedule {
     public static final ZoneId CHINA=ZoneId.of("Asia/Shanghai");
     private static final Pattern CODE_LINE=Pattern.compile("^(?:课程代码[ :]*|课程编号[ :]*)?[0-9]{8}(?![0-9]).*");
-    private static final Pattern TAGS=Pattern.compile("^(?:[【(]? *(?:重修|免听) *[】)]? *){1,2}$");
     public final LocalDate monday;
     public final List<Course> courses=new ArrayList<>();
     public final List<String> warnings=new ArrayList<>();
@@ -78,7 +77,7 @@ public final class Schedule {
         // A course name directly precedes its 8-digit course code. Special tags may be separate lines.
         for(int i=1;i<lines.size();i++) if(CODE_LINE.matcher(lines.get(i)).matches()){
             int j=i-1;
-            while(j>0 && TAGS.matcher(lines.get(j)).matches()) j--;
+            while(j>0 && AhnuCourseParser.flagLine(lines.get(j))) j--;
             starts.add(j);
         }
         if(starts.isEmpty()) starts.add(0);

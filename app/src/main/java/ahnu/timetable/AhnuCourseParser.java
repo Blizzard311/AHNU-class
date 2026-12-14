@@ -25,7 +25,14 @@ public final class AhnuCourseParser {
     // one- or two-digit number and 周 as a fragment with a real week boundary.
     private static final Pattern WEEK_FRAGMENT=Pattern.compile(
         "(?<![0-9])[0-9]{1,2} *周(?= *($|[;:,(0-9]|(?:周|星期) *[一二三四五六日天1-7]))");
-    private static final Pattern LABELS=Pattern.compile("(?: *[\\[(【]? *(?:重修|免听) *[\\])】]?)+$");
+    private static final String FLAG="(?:重修|免听)";
+    private static final String FLAG_GROUP=FLAG+"(?:[\\s/、,·]*"+FLAG+")*";
+    private static final String BAG="(?:\\("+FLAG_GROUP+"\\)|\\["+FLAG_GROUP+"\\]|【"+FLAG_GROUP+"】)";
+    private static final Pattern FLAG_LINE=Pattern.compile("^(?:(?:课程)?(?:标签|标记)\\s*:\\s*)?(?:(?:"+BAG+"|"+FLAG+")[\\s/、,·]*)+$");
+    private static final Pattern SUFFIX_FLAGS=Pattern.compile("(?:\\s*"+FLAG_GROUP+"|(?:\\s*"+BAG+")+)$");
+    private static final Pattern BRACKET_FLAGS=Pattern.compile(BAG);
+
+    static boolean flagLine(String value){return FLAG_LINE.matcher(value.trim()).matches();}
     public static final class Lesson {
         public final int week, first, last;
         public final LocalDate date;
@@ -74,15 +81,28 @@ public final class AhnuCourseParser {
 
     public static Course parse(String text, LocalDate monday) {
         if (monday.getDayOfWeek().getValue()!=1) throw new IllegalArgumentException("请提供第一教学周的周一");
-        String s=Normalizer.normalize(text, Normalizer.Form.NFKC)
-                .replaceAll("[\\s\\p{Z}\\u200B\\uFEFF]+"," ").trim();
-        Matcher id=CODE.matcher(s);
+        String normalized=Normalizer.normalize(text, Normalizer.Form.NFKC);
+        StringBuilder kept=new StringBuilder(), labels=new StringBuilder();
+        for(String line:normalized.split("\\R")){
+            if(flagLine(line))labels.append(' ').append(line);
+            else kept.append(line).append('\n');
+        }
+        String value=kept.toString().replaceAll("[\\s\\p{Z}\\u200B\\uFEFF]+"," ").trim();
+        Matcher id=CODE.matcher(value);
         if (!id.find() || id.start()==0) throw new IllegalArgumentException("缺少课程名称或八位课程代码");
-        String title=s.substring(0,id.start()).trim();
-        Matcher marks=LABELS.matcher(title);
-        String labels=marks.find()?marks.group():"";
-        boolean exempt=labels.contains("免听"),retake=labels.contains("重修");
-        if(!labels.isEmpty())title=title.substring(0,title.length()-labels.length()).trim();
+        String title=value.substring(0,id.start()).trim();
+        Matcher suffix=SUFFIX_FLAGS.matcher(title);
+        while(suffix.find()){
+            labels.append(' ').append(suffix.group());
+            title=title.substring(0,suffix.start()).trim();
+            suffix=SUFFIX_FLAGS.matcher(title);
+        }
+        // A bracketed status badge in the schedule text must never become a room or teacher.
+        Matcher bodyFlags=BRACKET_FLAGS.matcher(value.substring(id.end()));
+        while(bodyFlags.find())labels.append(' ').append(bodyFlags.group());
+        String s=value.substring(0,id.end())+BRACKET_FLAGS.matcher(value.substring(id.end())).replaceAll(" ");
+        String status=labels.toString();
+        boolean exempt=status.contains("免听"),retake=status.contains("重修");
         if (title.isEmpty()) throw new IllegalArgumentException("课程名为空");
         int total=hours(TOTAL,s);
         int planned=PLANNED.matcher(s).find()?hours(PLANNED,s):0;
