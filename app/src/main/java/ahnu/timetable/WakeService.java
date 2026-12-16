@@ -19,7 +19,7 @@ public final class WakeService extends Service {
     private Notification message(String text){
         PendingIntent stop=PendingIntent.getService(this,23,new Intent(this,WakeService.class).setAction(STOP),Alerts.FLAGS);
         Notification.Builder n=new Notification.Builder(this,Alerts.WAKE).setSmallIcon(Alerts.icon(this))
-            .setContentTitle(actual?"AHNU class · 起床闹钟":"AHNU class · 试听闹钟").setContentText(text)
+            .setContentTitle(actual?"AHNU-class · 起床闹钟":"AHNU-class · 试听闹钟").setContentText(text)
             .setCategory(Notification.CATEGORY_ALARM).setOngoing(true).setOnlyAlertOnce(true)
             .setContentIntent(stop).setDeleteIntent(stop)
             .addAction(new Notification.Action.Builder((android.graphics.drawable.Icon)null,"关闭闹钟",stop).build());
@@ -27,7 +27,7 @@ public final class WakeService extends Service {
         return n.build();
     }
     @Override public int onStartCommand(Intent i,int flags,int id){
-        if(i==null||STOP.equals(i.getAction())||!Alerts.enabled(this,Alerts.WAKE)){
+        if(i==null||STOP.equals(i.getAction())||PlannerStore.systemClock(this)||!Alerts.enabled(this,Alerts.WAKE)){
             stopSelf();return START_NOT_STICKY;
         }
         if(actual&&SAMPLE.equals(i.getAction()))return START_NOT_STICKY;
@@ -36,7 +36,7 @@ public final class WakeService extends Service {
         Alerts.channels(this);
         startForeground(71,message(actual?"轻触关闭闹钟":"试听 5 秒 · 轻触关闭"));
         handler.removeCallbacksAndMessages(null);
-        handler.postDelayed(()->stopSelf(id),actual?180000:5000);
+        handler.postDelayed(()->{if(version==token)stopSelf();},actual?180000:5000);
         if(!actual){play();return START_NOT_STICKY;}
         long at=i.getLongExtra("at",0);
         new Thread(()->{
@@ -45,7 +45,7 @@ public final class WakeService extends Service {
             Alerts.refresh(this);
             handler.post(()->{
                 if(token!=version)return;
-                if(list.isEmpty()){stopSelf(id);return;}
+                if(list.isEmpty()||PlannerStore.systemClock(this)||!Alerts.enabled(this,Alerts.WAKE)){stopSelf();return;}
                 Agenda.Item item=list.get(0).entry.item;
                 startForeground(71,message(Agenda.clock(item.start)+"  "+item.title+"  ·  轻触关闭"));
                 play();
@@ -63,7 +63,11 @@ public final class WakeService extends Service {
             player.setDataSource(fd.getFileDescriptor(),fd.getStartOffset(),fd.getLength());
             player.setLooping(true);
             player.setOnErrorListener((m,what,extra)->{stopSelf();return true;});
-            player.setOnPreparedListener(m->{if(m==player){m.start();ringing=true;}});
+            player.setOnPreparedListener(m->{
+                if(m!=player)return;
+                if(PlannerStore.systemClock(this)){stopSelf();return;}
+                m.start();ringing=true;
+            });
             player.prepareAsync();
         }catch(Exception unavailable){stopSelf();}
     }

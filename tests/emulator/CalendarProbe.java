@@ -11,7 +11,7 @@ import java.util.*;
 public class CalendarProbe extends Instrumentation {
     static void check(boolean b, String msg){if(!b)throw new AssertionError(msg);}
     @Override public void onCreate(Bundle b){super.onCreate(b);start();}
-    void step(String s){android.util.Log.i("KexuCheck",s);}
+    void step(String s){android.util.Log.i("AHNU-class",s);}
     @Override public void onStart(){
         Bundle result=new Bundle();
         try{
@@ -39,13 +39,15 @@ public class CalendarProbe extends Instrumentation {
             Schedule changed=Schedule.parse(sample.replace("1410","1502"),monday);
             String third=db.write(monday,changed.choose(ids,times,-1));step(third);
             check(third.contains("更新 2 次") && existing.equals(db.owned(monday)),"changed IDs");
-            try(Cursor c=db.resolver.query(Reminders.CONTENT_URI,new String[]{Reminders.MINUTES},Reminders.EVENT_ID+"=?",new String[]{""+one},null)){check(c.getCount()==0,"orphaned reminder");}
+            try(Cursor c=db.resolver.query(Reminders.CONTENT_URI,new String[]{Reminders.MINUTES},Reminders.EVENT_ID+"=?",new String[]{""+one},null)){
+                check(c.getCount()==1&&c.moveToFirst()&&c.getInt(0)==20,"ordinary room sync must preserve the existing alarm");
+            }
             String fourth=db.write(monday,changed.choose(ids,times,-1));step(fourth);check(fourth.endsWith("未变 2 次"),fourth);
             db.remove(monday,existing);
             check(db.owned(monday).isEmpty(),"removal");
             try(Cursor c=db.resolver.query(independent,new String[]{Events.TITLE},null,null,null)){check(c.moveToNext()&&c.getString(0).equals("独立测试"),"manual event absent");}
             db.resolver.delete(independent,null,null);
             step("COMPLETE");result.putString("status","PASS");finish(Activity.RESULT_OK,result);
-        }catch(Throwable t){android.util.Log.e("KexuCheck","error",t);result.putString("status",android.util.Log.getStackTraceString(t));finish(Activity.RESULT_CANCELED,result);}
+        }catch(Throwable t){android.util.Log.e("AHNU-class","error",t);result.putString("status",android.util.Log.getStackTraceString(t));finish(Activity.RESULT_CANCELED,result);}
     }
 }

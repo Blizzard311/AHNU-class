@@ -1,0 +1,221 @@
+package ahnu.timetable;
+
+import android.app.*;
+import android.content.*;
+import android.os.Looper;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.TextView;
+import java.lang.reflect.*;
+import java.time.*;
+import java.util.*;
+import java.util.concurrent.*;
+
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.annotation.Config;
+import org.robolectric.android.controller.ActivityController;
+import org.robolectric.shadows.ShadowAlarmManager;
+import org.robolectric.shadows.ShadowDialog;
+
+import static org.junit.Assert.*;
+import static org.robolectric.Shadows.shadowOf;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk=33, qualifiers="zh-rCN-w400dp-h820dp")
+public class IntegrationProbeTest {
+    @org.junit.Before public void stayOffline(){
+        RuntimeEnvironment.getApplication().getSharedPreferences("app_updates",0)
+            .edit().putBoolean("enabled",false).commit();
+    }
+    static final String ENGLISH="英语\n91234567 公共基础课程\n总课时(2)已安排课时(2)\n授课教师:陈老师\n"+
+        "1周 周三 第一节~第二节 赭山校区 教学楼1206 陈老师";
+    static final String COURSES=ENGLISH+"\n"+ENGLISH.replace("英语","经济学").replace("91234567","91234569").replace("1周","3周");
+    static void answer(int button){
+        AlertDialog d=(AlertDialog)ShadowDialog.getLatestDialog();
+        assertTrue(d.isShowing());
+        d.getButton(button).performClick();
+        shadowOf(Looper.getMainLooper()).idle();
+    }
+    static void select(String item){
+        AlertDialog dialog=(AlertDialog)ShadowDialog.getLatestDialog();
+        android.widget.ListView list=dialog.getListView();
+        for(int i=0;i<list.getCount();i++)if(item.equals(list.getItemAtPosition(i))){
+            assertTrue(list.performItemClick(list.getAdapter().getView(i,null,list),i,list.getItemIdAtPosition(i)));
+            shadowOf(Looper.getMainLooper()).idle();
+            return;
+        }
+        fail("missing option "+item);
+    }
+    static void drainWorker(Class<?> owner, Object target) throws Exception {
+        Field field = owner.getDeclaredField("worker");
+        field.setAccessible(true);
+        ExecutorService worker = (ExecutorService)field.get(target);
+        worker.submit(() -> {}).get(10, TimeUnit.SECONDS);
+        shadowOf(Looper.getMainLooper()).idle();
+    }
+    static void flush(MainActivity a) throws Exception {
+        drainWorker(MainActivity.class, a);
+        drainWorker(Alerts.class,null);
+    }
+    static void read(MainActivity a, String raw, LocalDate first) throws Exception {
+        a.ui.receive("collected",MainActivity.json("monday",first.toString(),"text",raw),null);
+        flush(a);
+    }
+    static View find(View root, String text) {
+        if (text.contentEquals(String.valueOf(root.getContentDescription())) ||
+                root instanceof TextView && text.contentEquals(((TextView)root).getText())) return root;
+        if (root instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup)root;
+            for (int i=0;i<group.getChildCount();i++) {
+                View child = find(group.getChildAt(i),text);
+                if(child!=null)return child;
+            }
+        }
+        return null;
+    }
+    static void tap(View root, String text) {
+        View v=find(root,text);
+        assertNotNull("missing "+text,v);
+        while(!v.isClickable() && v.getParent() instanceof View)v=(View)v.getParent();
+        assertTrue("unclickable "+text,v.performClick());
+        shadowOf(Looper.getMainLooper()).idle();
+    }
+    static void allowNotifications(Context context) {
+        shadowOf(context.getSystemService(NotificationManager.class)).setNotificationsEnabled(true);
+        ShadowAlarmManager.setCanScheduleExactAlarms(false);
+        ShadowAlarmManager.setAutoSchedule(false);
+        Alerts.channels(context);
+        assertTrue(Alerts.enabled(context,Alerts.LESSON));
+        assertFalse(Alerts.exact(context));
+    }
+
+    @Test public void partialRefreshIsReversibleAndBadCourseDoesNotBreakRestart() throws Exception {
+        LocalDate monday=Agenda.monday(LocalDate.now(Schedule.CHINA)).plusWeeks(1);
+        Application c=RuntimeEnvironment.getApplication();
+        PlannerStore.before(c,15);
+        try(ActivityController<MainActivity> ctrl=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity a=ctrl.get();
+            read(a,COURSES,monday);
+            read(a,"英语\n91234567\n总课时(2)\n授课教师:陈老师",monday);
+            answer(DialogInterface.BUTTON_NEGATIVE);
+            assertEquals(2,a.ui.book.all.size());
+            assertEquals(2,PlannerStore.read(c).notifications.size());
+            read(a,ENGLISH+"\n数学\n91234568\n总课时(2)已安排课时(0)\n2周(单) 周三 第一节~第二节 示例校区 101 甲老师",monday);
+            answer(DialogInterface.BUTTON_POSITIVE);
+            assertEquals(1,a.ui.data.warnings.size());
+            assertEquals(1,PlannerStore.read(c).notifications.size());
+        }
+        try(ActivityController<MainActivity> ctrl=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity a=ctrl.get();flush(a);
+            assertEquals("英语",a.ui.book.all.get(0).title);
+            assertEquals(1,a.ui.book.all.size());
+        }
+    }
+    @Test @Config(sdk=35) public void dateFromFirstPageBeatsSemesterPreset()throws Exception{
+        try(ActivityController<MainActivity> ctrl=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity a=ctrl.get();
+            a.ui.receive("collected",MainActivity.json("monday","2026-09-07","explicitMonday",true),null);
+            read(a,COURSES,LocalDate.of(2026,8,31));
+            assertEquals(LocalDate.of(2026,9,7),a.ui.data.monday);
+            assertEquals(LocalDate.of(2026,9,9),a.ui.book.all.get(0).date);
+            assertTrue(a.ui.data.warnings.get(0).contains("起始日期"));
+        }
+    }
+    @Test @Config(sdk=35) public void notificationOpensSelectedDayAfterLeavingPortal()throws Exception{
+        LocalDate date=LocalDate.now(Schedule.CHINA).plusDays(3);
+        long at=Planner.millis(date,LocalTime.of(10,0));
+        PlannerStore.save(RuntimeEnvironment.getApplication(),new Planner.Edit("manual:note",Planner.NOTE,"提交报告","","",at,at+900000,15));
+        try(ActivityController<MainActivity> ctrl=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity a=ctrl.get();flush(a);
+            View root=a.getWindow().getDecorView();
+            assertNotNull(find(root,"查看以前写入的日历"));
+            tap(root,"设置");assertNotNull(find(root,"查看已写入的课次"));tap(root,"返回");
+            tap(root,"教务登录");
+            ctrl.newIntent(new Intent(a,MainActivity.class).setAction(Alerts.DATE).putExtra("at",at));
+            tap(root,"关闭教务网页");
+            assertNotNull(find(root,"回今天"));
+            assertNotNull(find(root,"提交报告"));
+        }
+    }
+    @Test public void firstWakeRequiresExplicitClockAndCancellingKeepsItOff()throws Exception{
+        try(ActivityController<MainActivity> ctrl=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity a=ctrl.get();flush(a);
+            View panel=a.ui.panel;
+            tap(panel,"提醒与闹钟");
+            assertNotNull(find(panel,"启用时选择"));
+            tap(panel,"早起闹钟");select("提前 45 分钟");
+            answer(DialogInterface.BUTTON_NEGATIVE);
+            assertFalse(PlannerStore.hasClockChoice(a));
+            assertEquals("off",PlannerStore.settings(a).morning);
+            tap(panel,"早起闹钟");select("提前 45 分钟");
+            select("系统时钟 · 每次前往手机时钟确认");
+            flush(a);
+            assertEquals("45",PlannerStore.settings(a).morning);
+            assertTrue(PlannerStore.systemClock(a));
+            assertFalse(a.ui.wakeRequested());
+            assertNotNull(find(panel,"打开时钟"));
+            tap(panel,"午休闹钟");select("提前 30 分钟");flush(a);
+            assertEquals("30",PlannerStore.settings(a).afternoon);
+            assertFalse(a.ui.wakeRequested());
+        }
+    }
+    @Test public void existingAutomaticWakesArePreserved()throws Exception{
+        Application app=RuntimeEnvironment.getApplication();
+        app.getSharedPreferences("local_planner",0).edit().putString("morning","45").commit();
+        assertTrue(PlannerStore.hasClockChoice(app));
+        assertFalse(PlannerStore.systemClock(app));
+        try(ActivityController<MainActivity> ctrl=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity a=ctrl.get();flush(a);
+            tap(a.ui.panel,"提醒与闹钟");
+            assertNotNull(find(a.ui.panel,"应用自动响铃"));
+            assertTrue(a.ui.wakeRequested());
+        }
+    }
+    @Test public void savingAManualEventCanContinueToCalendarAfterNotificationDenial()throws Exception{
+        shadowOf(RuntimeEnvironment.getApplication()).denyPermissions(android.Manifest.permission.POST_NOTIFICATIONS);
+        try(ActivityController<MainActivity> ctrl=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity a=ctrl.get();flush(a);
+            new PlanEditor(a.ui,null,Planner.MID,LocalDate.now(Schedule.CHINA).plusDays(1),"英语").show();
+            android.widget.CheckBox add=(android.widget.CheckBox)find(
+                ShadowDialog.getLatestDialog().getWindow().getDecorView(),"保存后添加到手机日历");
+            assertTrue(add.isClickable());
+            add.performClick();
+            assertTrue(add.isChecked());
+            answer(DialogInterface.BUTTON_POSITIVE);
+            assertEquals(1,PlannerStore.settings(a).edits.size());
+            assertTrue(a.getSharedPreferences("options",0).getBoolean("askedPost",false));
+            a.onRequestPermissionsResult(76,new String[0],new int[0]);
+            assertNotNull(find(ShadowDialog.getLatestDialog().getWindow().getDecorView(),"直接写入"));
+            answer(DialogInterface.BUTTON_NEGATIVE);
+            flush(a);
+            assertEquals("英语",PlannerStore.read(a).entries.get(0).item.title);
+        }
+    }
+    @Test public void deniedManualWriteStillOffersSingleIcsWithoutPrivateNotes()throws Exception{
+        long at=System.currentTimeMillis()+3600000;
+        PlannerStore.save(RuntimeEnvironment.getApplication(),new Planner.Edit("manual:exam",Planner.MID,"数学","","私人备注",at,at+900000,15));
+        try(ActivityController<MainActivity> ctrl=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity a=ctrl.get();flush(a);
+            a.addToCalendar(PlannerStore.read(a).entries.get(0));
+            answer(DialogInterface.BUTTON_POSITIVE);
+            a.onRequestPermissionsResult(52,new String[0],new int[0]);
+            answer(DialogInterface.BUTTON_NEUTRAL);
+            Intent picker=shadowOf(a).getNextStartedActivity();
+            assertEquals(Intent.ACTION_CREATE_DOCUMENT,picker.getAction());
+            assertEquals("text/calendar",picker.getType());
+            android.os.Bundle state=new android.os.Bundle();
+            a.onSaveInstanceState(state);
+            PendingIcs drafts=new PendingIcs(new java.io.File(a.getNoBackupFilesDir(),"ics-exports"));
+            String file=new String(drafts.read(state.getString("pendingIcsToken")),java.nio.charset.StandardCharsets.UTF_8);
+            assertTrue(file.contains("SUMMARY:期中考试 · 数学"));
+            assertFalse(file.contains("私人备注"));
+            assertFalse(file.contains("VALARM"));
+            a.onActivityResult(51,Activity.RESULT_CANCELED,null);
+            assertThrows(IllegalStateException.class,()->drafts.read(state.getString("pendingIcsToken")));
+        }
+    }
+}

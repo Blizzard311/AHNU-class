@@ -38,6 +38,10 @@ public class ParserTest {
         check(parse(SAMPLE.replace("(51)","(27)").replace(BLOCK1,"").replace("3~17周","1~17周(单)")).lessons.size()==9);
         check(parse(SAMPLE.replace("(51)","(24)").replace(BLOCK1,"").replace("3~17周","1~17周(双)")).lessons.size()==8);
         check(parse(SAMPLE.replace("总课时(51)","总课时(54)")).scheduledHours==51);
+        check(parse(SAMPLE.replace("已安排课时(51)","")).scheduledHours==51);
+        fails(()->parse(SAMPLE.replace("已安排课时(51)","已安排课时(0)")),"已安排0课时");
+        fails(()->parse(SAMPLE.replace("1~2周","2周(单)").replace("已安排课时(51)","已安排课时(45)")),"单双周");
+        check(parse(SAMPLE.replace("学分(3)","免听\n学分(3)")).exempt);
         fails(()->parse(SAMPLE.replace(BLOCK2,"")),"课时");
         fails(()->parse(SAMPLE+";"+BLOCK2),"重叠");
         fails(()->parse(SAMPLE.replace("3~17周","2~17周")),"重叠");

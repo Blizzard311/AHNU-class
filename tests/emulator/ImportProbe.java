@@ -98,6 +98,11 @@ public final class ImportProbe extends Instrumentation {
         "中国近现代史纲要\n98111087公共基础课程\n总课时(51)已安排课时(51)\n授课教师：示例教师\n示例班 1~17周 周一 第六节~第八节 赭山校区 教学楼1593 示例教师\n"+
         "概率论与数理统计\n98111088公共基础课程\n总课时(51)已安排课时(51)\n授课教师：示例教师\n示例班 1~17周 周二 第三节~第五节 赭山校区 田楼8119 示例教师\n";
     private boolean has(String s){return find(screen.ui.panel,s)!=null;}
+    private void assertTestOnly(LocalDate term,Map<String,Long> records){
+        java.util.Set<String> allowed=new java.util.HashSet<>();
+        for(Schedule.Row r:Schedule.parse(PAGE,term).rows)if(r.course.selectable())allowed.add(CalendarStore.PREFIX+r.id);
+        check(allowed.size()==69&&allowed.containsAll(records.keySet()),"test records only");
+    }
     private int count(View v,String text){
         int n=v instanceof TextView&&((TextView)v).getText().toString().contains(text)?1:0;
         if(v instanceof ViewGroup){
@@ -127,14 +132,14 @@ public final class ImportProbe extends Instrumentation {
             check(await(()->has("日历与 ICS")&&screen.ui.book.all.size()==69),"archived local term");
             tap("日历与 ICS");check(await(()->has("写入日历 · 51")&&has("3 / 4 门")),"archived exclusions");
             press("返回");
-            check(await(()->has("日历与 ICS")&&!has("继续核对")&&screen.ui.book.all.stream().allMatch(x->x.id>0)),"back preserves full schedule");
+            check(await(()->has("日历与 ICS")&&!has("继续核对")&&screen.ui.book.all.size()==69&&screen.ui.book.all.stream().allMatch(x->x.id<0)),"back preserves full schedule");
             press("设置");tap("清除本机课表");
             check(await(()->dialog("清除课表")!=null),"privacy prompt");clickDialog("清除课表");
             check(await(()->screen.ui.data==null&&!has("日历与 ICS")&&!has("继续核对")),"local copy cleared");
             check(!screen.getSharedPreferences("local_course",0).contains("copy"),"archive deleted");
             Map<String,Long> records=db.owned(term);
             check(records.size()==51,"clear preserved calendar");
-            for(String key:records.keySet())check(key.startsWith(CalendarStore.PREFIX+term+"/9811108"),"test data only");
+            assertTestOnly(term,records);
             db.remove(term,records);check(db.owned(term).isEmpty(),"test cleanup");
             press("设置");tap("清除欢迎语姓名");
             return;
@@ -238,7 +243,7 @@ public final class ImportProbe extends Instrumentation {
         finally{
             if(clean)try{
                 Map<String,Long> rows=db.owned(term);
-                for(String key:rows.keySet())check(key.startsWith(CalendarStore.PREFIX+term+"/9811108"),"test records only");
+                assertTestOnly(term,rows);
                 if(!rows.isEmpty())db.remove(term,rows);
                 check(db.owned(term).isEmpty(),"cleanup");
             }catch(Throwable t){code=Activity.RESULT_CANCELED;result.putString("cleanup",t.toString());}

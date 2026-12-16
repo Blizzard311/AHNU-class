@@ -40,6 +40,9 @@ public final class Planner {
             return t.isBefore(LocalTime.NOON)?1:t.isBefore(LocalTime.of(18,30))?2:0;
         }
         public long reminder(){return before<0?0:item.start-60000L*before;}
+        public Schedule.Event calendarEvent(boolean includeNote,boolean alert){
+            return new Schedule.Event(key,type,item,includeNote,alert?before:OFF);
+        }
     }
     public static final class Signal {
         public final long at;
@@ -115,14 +118,23 @@ public final class Planner {
         return row.course.code+"/"+row.lesson.week+"/"+row.lesson.date.getDayOfWeek()+"/"+row.slot;
     }
     public static long millis(LocalDate d,LocalTime t){return d.atTime(t).atZone(Schedule.CHINA).toInstant().toEpochMilli();}
+    /** ACTION_SET_ALARM accepts a local hour and minute, with no one-off date. */
+    public static boolean nextClockOccurrence(long at,long now,ZoneId zone){
+        if(at<=now||at%60000L!=0)return false;
+        ZonedDateTime target=Instant.ofEpochMilli(at).atZone(zone);
+        LocalDate today=Instant.ofEpochMilli(now).atZone(zone).toLocalDate();
+        LocalDateTime candidate=today.atTime(target.toLocalTime());
+        if(candidate.atZone(zone).toInstant().toEpochMilli()<=now)candidate=candidate.plusDays(1);
+        return zone.getRules().getValidOffsets(candidate).size()==1&&candidate.atZone(zone).equals(target);
+    }
     public static Signal next(List<Signal> list,long after){
         for(Signal s:list)if(s.at>after)return s;
         return null;
     }
     public static List<Signal> due(List<Signal> list,long at,long now){
         List<Signal> out=new ArrayList<>();
-        if(at<=0||at>now+2000)return out;
-        for(Signal s:list)if(s.at>=at&&s.at<=Math.max(at,now)&&s.entry.item.end>now){
+        if(at<=0||at>now)return out;
+        for(Signal s:list)if(s.at>=at&&s.at<=now&&s.entry.item.end>now){
             boolean recent=now-s.at<30*60000L;
             // Ordinary reminders are still useful before the event, even after delayed delivery.
             if(s.wake?recent&&now<s.entry.item.start+60000L:recent||now<s.entry.item.start)out.add(s);

@@ -130,6 +130,7 @@ public final class PlannerProbe extends Instrumentation {
         tap("提醒与闹钟");exists("早起闹钟");
         tap("课前提醒");click("提前 15 分钟");exists("接下来的提醒");
         tap("早起闹钟");click("提前 45 分钟");
+        click("应用自动响铃 · 随课表排期");
         tap("午休闹钟");click("提前 30 分钟");
         waitForIdleSync();
         AlarmManager alarms=screen.getSystemService(AlarmManager.class);

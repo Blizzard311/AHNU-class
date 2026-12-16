@@ -46,6 +46,18 @@ final class PlannerStore {
         out.apply();Alerts.refresh(c);
     }
     static void before(Context c,int minutes){file(c).edit().putInt("before",minutes).apply();Alerts.refresh(c);}
+    static boolean systemClock(Context c){return file(c).getBoolean("systemClock",false);}
+    static boolean hasClockChoice(Context c){
+        SharedPreferences f=file(c);
+        // Preserve automatic wake-ups already enabled before the clock picker existed.
+        return f.contains("systemClock")||!"off".equals(f.getString("morning","off"))
+            ||!"off".equals(f.getString("afternoon","off"));
+    }
+    static void systemClock(Context c,boolean useSystem){
+        file(c).edit().putBoolean("systemClock",useSystem).apply();
+        if(useSystem)c.stopService(new Intent(c,WakeService.class));
+        Alerts.refresh(c);
+    }
     static void wake(Context c,boolean morning,String value){
         file(c).edit().putString(morning?"morning":"afternoon",value).apply();Alerts.refresh(c);
     }

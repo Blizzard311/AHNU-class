@@ -20,3 +20,8 @@ build/
 *.log
 *signing*.zip
 *password*.txt
+*.idsig
+keystore.properties
+signing.properties
+*.jks.base64
+*.keystore.base64

@@ -43,6 +43,9 @@ with sync_playwright() as p:
     assert json.loads(fixture(lesson.replace("示例课</div>", "示例课</div><div>免听 重修</div>")))["text"].startswith("示例课\n免听 重修\n")
     flagged=lesson.replace("示例课</div>", "示例课</div><div>课程标签：【免听/重修】</div>")
     assert json.loads(fixture(flagged))["text"].startswith("示例课\n课程标签:【免听/重修】\n")
+    square=lesson.replace("示例课</div>", "线性代数</div><div>[免听]</div>").replace("90514180","91234569")
+    assert json.loads(fixture(square))["text"].startswith("线性代数\n[免听]\n91234569")
+    assert "\n线性代数\n[免听]\n91234569" in json.loads(fixture(lesson+square))["text"]
     tagged=lesson.replace("示例课</div>", "示例课</div><div>重修</div><div>免听</div>")
     result=json.loads(fixture('<div>学生(123456789)</div>'+tagged+lesson.replace("90514180","11212420")))
     assert result["text"].startswith("示例课\n重修\n免听\n90514180")
@@ -67,16 +70,17 @@ with sync_playwright() as p:
     assert log["student"]=="林知夏" and log["monday"]=="2026-08-31"
     assert "1000000001" not in str(log) and "林知夏" not in log["text"]
     assert log["text"].startswith("示例物流课") and log["text"].count("教学楼1703 周老师")==2
-    if os.getenv("KEXU_TEST_CLASSES"):
+    classes=os.getenv("AHNU_TEST_CLASSES") or os.getenv("KEXU_TEST_CLASSES")
+    if classes:
         import subprocess
-        subprocess.run(["java","-cp",os.environ["KEXU_TEST_CLASSES"],"ImportTest","周老师"],
+        subprocess.run(["java","-cp",classes,"ImportTest","周老师"],
                        input=log["text"].encode("utf-8"),check=True)
         course_list=Path(__file__).with_name("courses.html").read_text(encoding="utf-8")
         page.route("**/allSubjects",lambda rt:rt.fulfill(status=200,content_type='text/html; charset=utf-8',body=course_list))
         info=json.loads(fixture('<div>教务首页</div><iframe src="/allSubjects"></iframe>'))
-        subprocess.run(["java","-cp",os.environ["KEXU_TEST_CLASSES"],"OfflineFlowTest",info["monday"]],
+        subprocess.run(["java","-cp",classes,"OfflineFlowTest",info["monday"]],
                        input=info["text"].encode("utf-8"),check=True)
     page.goto("https://example.invalid/test")
     assert fixture(lesson)==''
     browser.close()
-    print("42 browser assertions passed")
+    print("44 browser assertions passed")

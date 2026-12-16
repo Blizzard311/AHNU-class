@@ -20,10 +20,12 @@ public final class LocalTimetable {
     public static String encode(Schedule s) throws IOException {
         ByteArrayOutputStream bytes=new ByteArrayOutputStream();
         try(DataOutputStream out=new DataOutputStream(bytes)){
+            require(!s.courses.isEmpty()&&s.courses.size()<=120&&s.warnings.size()<=240);
             out.writeInt(FORMAT);
             out.writeLong(s.monday.toEpochDay());
             out.writeInt(s.courses.size());
             for(Course c:s.courses){
+                require(c.online==c.lessons.isEmpty());
                 out.writeUTF(c.title);out.writeUTF(c.code);
                 out.writeInt(c.totalHours);out.writeInt(c.scheduledHours);out.writeInt(c.segments);
                 out.writeBoolean(c.exempt);out.writeBoolean(c.retake);out.writeBoolean(c.online);
@@ -63,6 +65,12 @@ public final class LocalTimetable {
                 int total=in.readInt(),hours=in.readInt(),segments=in.readInt();
                 boolean exempt=in.readBoolean(),retake=in.readBoolean(),online=in.readBoolean();
                 int count=in.readInt(),sum=0;
+                // 0.6.0 could save an empty, non-online course after parity filtering.
+                // Recover only that shape. The enclosing checksum must still match.
+                if(count==0&&!online&&hours==0&&segments>0&&total>=0){
+                    s.warnings.add(title+" · 旧版排课没有匹配的教学周，已跳过，请重新读取课表。");
+                    continue;
+                }
                 require(count>=0&&count<=53*7*13&&online==(count==0));
                 List<Lesson> lessons=new ArrayList<>();
                 for(int j=0;j<count;j++){
@@ -78,7 +86,7 @@ public final class LocalTimetable {
             }
             int count=in.readInt();require(count>=0&&count<=240);
             for(int j=0;j<count;j++)s.warnings.add(in.readUTF());
-            require(in.readInt()==(int)crc.getValue()&&in.available()==0);
+            require(in.readInt()==(int)crc.getValue()&&in.available()==0&&!s.courses.isEmpty());
             s.sortRows();
             return s;
         }catch(RuntimeException | IOException e){throw new IOException(INVALID,e);}

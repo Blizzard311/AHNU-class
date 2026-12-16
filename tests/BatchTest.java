@@ -12,6 +12,10 @@ public class BatchTest {
         check(s.courses.size()==2 && s.rows.size()==19 && s.warnings.isEmpty());
         check(s.courses.get(1).exempt && !s.courses.get(0).exempt);
         check(s.courses.get(0).title.equals("概率论与数理统计"));
+        Schedule flags=Schedule.parse(raw.replace("\n备注：\n","").replace("重修\n免听","[重修]\n[免听]"),ParserTest.MON);
+        check(flags.courses.size()==2&&flags.courses.get(1).exempt&&flags.courses.get(1).retake);
+        check(flags.courses.get(0).lessons.get(16).teacher.equals("乙老师"));
+        check(flags.courses.get(0).lessons.get(16).room.equals("田楼8119"));
         check(!s.courses.get(1).title.contains("重修"));
         Set<String> all=new TreeSet<>(),selected=new TreeSet<>();
         for(Schedule.Row row:s.rows){

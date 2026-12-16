@@ -1,11 +1,43 @@
-# 课序 0.6.0 测试记录
+# AHNU-class 测试说明
+
+## 0.6.3 回归
+
+结果见[本次验收记录](../QA-STATUS.md)。使用 JDK 17 或 21、Android SDK 35、Build Tools 34.0.0、Python 3 和 Playwright Chromium。在项目根目录运行以下命令。若使用已有的 Chromium，可将 `CHROME_BIN` 设为其可执行文件路径。
+
+```bash
+./gradlew :app:assembleDebug :app:assembleRelease :app:testDebugUnitTest :app:testReleaseUnitTest :app:lintDebug :app:lintRelease
+bash tests/check.sh
+```
+
+离线更新测试以本地 APK 和 Android 的 org.json 实现作为输入，不访问更新服务器。可使用 Maven Central 的 [android-json](https://repo.maven.apache.org/maven2/com/vaadin/external/google/android-json/0.0.20131108.vaadin1/android-json-0.0.20131108.vaadin1.jar)，SHA-256 为 `dfb7bae2f404cfe0b72b4d23944698cb716b7665171812a0a4d0f5926c0fac79`。把 `ANDROID_JSON_JAR` 设为文件路径后，`tests/check.sh` 会一并运行更新测试。也可单独运行以下命令。
+
+```bash
+python3 tests/check_updater_offline.py "$ANDROID_JSON_JAR" app/build/outputs/apk/debug/app-debug.apk
+```
+
+### 新版模拟器测试
+
+以下命令仅用于空白、断网、随时可以销毁的 Android SDK 模拟器。运行前请用 `adb devices` 确认 `ANDROID_SERIAL` 指向该模拟器。探针使用调试签名，只针对独立的 `.dev` 包，操作合成的日历、偏好和通知。
+
+```bash
+bash tests/build_probes.sh
+adb install -r -g app/build/outputs/apk/debug/app-debug.apk
+adb install -r build/probes/probes.apk
+adb shell am instrument -w ahnu.timetable.probes/ahnu.timetable.ManualProbe
+adb shell am instrument -w ahnu.timetable.probes/ahnu.timetable.CalendarProbe
+adb shell am instrument -w ahnu.timetable.probes/ahnu.timetable.UpdateProbe
+```
+
+`ManualProbe` 检查四类手动日程和通知类别。`UpdateProbe` 检查 221 条日历记录的变动。若要检查系统时钟，在同一环境下最后运行 `SystemClockProbe`。它会在模拟器的系统时钟中建立一个真实的一次性闹钟，要求预先没有其他闹钟。
+
+## 0.6.0 历史记录
 
 2026 年 12 月 13 日。JDK 21 与 Android SDK 35 命令行工具构建，最低 API 28，目标 API 35。应用 ID 为 `io.github.blizzard311.kexu.mobile`，versionCode 为 8。
 
 - 安装包 SHA-256 为 `1a8c61cd95fa7848c1e7af2efa98d04b79fdcb81184d07ad9e697ac1ffe58ea6`。
 - APK 签名证书 SHA-256 为 `775d9470f0e06fc197ea0516764bd5d0d04e7cdb28bd6ccadde62a066ad75810`。0.5.0、0.5.1、0.6.0 的应用 ID 与签名证书均相同。只在独立模拟器上安装测试。
 
-## 本次验证
+### 0.6.0 当时的验证
 
 使用断网的 Android 13 SDK 模拟器和示例数据。测试从未使用学校账号。退出进程测试采用强制停止再手动重开，后台触发测试采用将任务移至后台。这两种测试覆盖的行为不同。
 
@@ -15,7 +47,7 @@
 | 查看所有课程 | 示例物流课的 18 次课可从已结课列表打开。总课时 85、已排 78 的重修免听课只供查阅。免听和网课不会触发课前提醒或起床闹钟 |
 | 单次修改和期末考试 | 模拟点击大学英语，修改教室并增加备注。下周原教室保持不变。添加一场 09:00–11:00 的考试，与英语课重叠时确认保留，首页标出冲突。强行停止再重开，考试、教室、提前量和初始课表都还在 |
 | 提醒 | 无日历权限时，模拟器实际收到通过 AlarmManager 调度的独立提醒。五秒试听可启动并停止媒体播放。以明天 09:00 第一场考试、下午 14:00 第一堂课为例，提前 45 和 30 分钟分别得到 08:15、13:30 |
-| 后台闹钟 | 用按当前时间生成的测试课次，不改系统时钟。核对系统已排闹钟，将课序切到后台，等待系统触发，验证前台服务和播放器启动、通知按钮可停止、下次闹钟续排、关闭后取消。模拟器无音频输出，未听测铃声 |
+| 后台闹钟 | 用按当前时间生成的测试课次，不改系统时钟。核对系统已排闹钟，将 AHNU-class 切到后台，等待系统触发，验证前台服务和播放器启动、通知按钮可停止、下次闹钟续排、关闭后取消。模拟器无音频输出，未听测铃声 |
 | 日期和排序 | 模拟覆盖固定时刻、相对提前、同一半天多堂课、晚上、免听课、手动补课、期中考、期末考、非课程事项、重复时间、已过期提醒和节次覆盖。虚拟时钟在上海、东京和洛杉矶三个系统时区各回放 5 条前台时间线 |
 | 日历读写 | 模拟器验证取消写入、跨冬夏令时首周重排、无效页面保留原课表、重复导入、教室变化更新、调课后定位旧日程。用合成页面复测新版姓名、免听标记、18 次示例物流课和 69 次总排课 |
 | 批量日历操作 | 对 221 个测试事件做 29 项检查，涵盖部分更新、拒绝过期确认、删除单条、补回缺失事件、只改未来提醒及清理 |
@@ -26,7 +58,7 @@
 
 ## 本机复测
 
-在 Kexu 工程根目录运行以下 PowerShell 命令。9 组普通 Java 测试合计 918 项断言，包括逐课次和逐时刻检查。需 JDK 17 或 21 及 Python 3。
+在 AHNU-class 工程根目录运行以下 PowerShell 命令。9 组普通 Java 测试合计 918 项断言，包括逐课次和逐时刻检查。需 JDK 17 或 21 及 Python 3。
 
 ```powershell
 $src = "app/src/main/java/ahnu/timetable"
@@ -49,7 +81,7 @@ python tests/replay_clock.py
 ```powershell
 python -m pip install playwright
 python -m playwright install chromium
-$env:KEXU_TEST_CLASSES = "build/check"
+$env:AHNU_TEST_CLASSES = "build/check"
 python tests/collect_test.py
 ```
 
@@ -71,9 +103,9 @@ python tests/collect_test.py
 ## Galaxy S25 Ultra 使用前建议验证
 
 1. 不授予日历权限，导入后划掉最近任务并重开。核对课名、日期、地点和学期。先前只有 0.5.0 内存中的课表需重新导入。
-2. 允许课序发送通知，添加一条三分钟后开始的「其他提醒」，选「开始时」。锁屏，检查通知时间及点开后的日期。完成后删除测试事项。
+2. 允许 AHNU-class 发送通知，添加一条三分钟后开始的「其他提醒」，选「开始时」。锁屏，检查通知时间及点开后的日期。完成后删除测试事项。
 3. 首次开启起床闹钟时按提示允许「闹钟和提醒」，先用试听按钮确认音量。选择没有其他课程的上午或下午，加一条十分钟后开始的补课，闹钟选自定义提前五分钟。检查界面的下次时间是否正确。锁屏等待，响铃后点通知停止。最后删掉测试事项并恢复自己的设置。晚间课程和「其他提醒」不会触发起床闹钟。
-4. 若同时写入手机日历，留意日历提醒和课序通知是否重复。已经使用日历提醒时可以关闭课序的统一课前提醒，起床闹钟仍能单独开启。
+4. 若同时写入手机日历，留意日历提醒和 AHNU-class 通知是否重复。已经使用日历提醒时可以关闭 AHNU-class 的统一课前提醒，起床闹钟仍能单独开启。
 
 ## 真机仍需核对
 

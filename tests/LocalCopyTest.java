@@ -11,11 +11,40 @@ public final class LocalCopyTest {
         try{LocalTimetable.decode(data,first);throw new AssertionError("invalid copy accepted");}
         catch(IOException expected){check(true);}
     }
+    // An actual v1 layout with one valid course followed by the former parity bug.
+    private static String legacyCopy(LocalDate monday,int hours,int segments)throws IOException{
+        ByteArrayOutputStream bytes=new ByteArrayOutputStream();
+        DataOutputStream out=new DataOutputStream(bytes);
+        out.writeInt(0x4b580001);out.writeLong(monday.toEpochDay());out.writeInt(2);
+        out.writeUTF("英语");out.writeUTF("91234567");
+        out.writeInt(2);out.writeInt(2);out.writeInt(1);
+        out.writeBoolean(false);out.writeBoolean(false);out.writeBoolean(false);
+        out.writeInt(1);out.writeByte(1);out.writeByte(3);out.writeByte(1);out.writeByte(2);
+        out.writeUTF("赭山校区");out.writeUTF("教学楼1206");out.writeUTF("陈老师");
+        out.writeUTF("数学");out.writeUTF("91234568");
+        out.writeInt(2);out.writeInt(hours);out.writeInt(segments);
+        out.writeBoolean(false);out.writeBoolean(false);out.writeBoolean(false);
+        out.writeInt(0);out.writeInt(0);
+        java.util.zip.CRC32 crc=new java.util.zip.CRC32();crc.update(bytes.toByteArray());
+        out.writeInt((int)crc.getValue());
+        return Base64.getEncoder().encodeToString(bytes.toByteArray());
+    }
     public static void main(String[] args)throws Exception{
         String math="高等数学B(I)\n重修\n免听\n11212420公共基础课程\n总课时(85)已安排课时(78)\n授课教师：周老师(987654)\n示例班 5~17周 周一 第六节~第八节 赭山校区 教学楼1206 周老师;\n5~17周 周四 第三节~第五节 赭山校区 教学楼1201 周老师";
         String web="时代音画\n93000111公共选修\n总课时(16)\n授课教师：王老师";
         String raw="林知夏(1000000001)\n"+ImportTest.sample+"\n"+math+"\n"+web;
         LocalDate date=LocalDate.of(2026,8,31);
+        String legacy=legacyCopy(date,0,1);
+        Schedule recovered=LocalTimetable.decode(legacy,null);
+        check(recovered.rows.size()==1&&recovered.rows.get(0).course.title.equals("英语"));
+        check(recovered.warnings.size()==1&&recovered.warnings.get(0).contains("数学"));
+        check(LocalTimetable.decode(LocalTimetable.encode(recovered),null).warnings.equals(recovered.warnings));
+        Planner.Settings reminders=new Planner.Settings();reminders.before=15;
+        check(new Planner(recovered,BellSchedule.suggested(date),Collections.emptyMap(),reminders).notifications.size()==1);
+        invalid(legacyCopy(date,1,1),null);
+        invalid(legacyCopy(date,0,0),null);
+        byte[] damaged=Base64.getDecoder().decode(legacy);
+        damaged[damaged.length-1]^=1;invalid(Base64.getEncoder().encodeToString(damaged),null);
         Schedule all=Schedule.parse(raw,date);
         check(all.courses.size()==3&&all.scheduledCount()==1&&all.warnings.isEmpty());
         check(all.courses.get(1).exempt&&all.courses.get(1).retake&&!all.courses.get(1).selectable());
@@ -33,8 +62,8 @@ public final class LocalCopyTest {
         check(free.needsReplacementConfirmation(all));
         check(!all.needsReplacementConfirmation(all));
         check(!repeat.needsReplacementConfirmation(repeat)); // valid load-hours warning
-        check(!Schedule.parse(web,date.plusMonths(6).with(DayOfWeek.MONDAY))
-            .needsReplacementConfirmation(all)); // a different term isn't compared by course count
+        check(Schedule.parse(web,date.plusMonths(6).with(DayOfWeek.MONDAY))
+            .needsReplacementConfirmation(all)); // even a different term must confirm dropping all classes
         String zero="异常示例\n84321111\n总课时(1)已安排课时(0)\n2周(单) 周三 第一节 示例校区 教室101 示例老师";
         Schedule withoutZero = Schedule.parse(raw+"\n"+zero,date);
         check(withoutZero.courses.size()==all.courses.size()&&withoutZero.needsReplacementConfirmation(all));

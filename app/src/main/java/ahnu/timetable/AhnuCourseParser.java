@@ -105,7 +105,8 @@ public final class AhnuCourseParser {
         boolean exempt=status.contains("免听"),retake=status.contains("重修");
         if (title.isEmpty()) throw new IllegalArgumentException("课程名为空");
         int total=hours(TOTAL,s);
-        int planned=PLANNED.matcher(s).find()?hours(PLANNED,s):0;
+        boolean stated=PLANNED.matcher(s).find();
+        int planned=stated?hours(PLANNED,s):0;
         Matcher slot=SLOT.matcher(s);
         List<MatchResult> blocks=new ArrayList<>();
         while (slot.find()) blocks.add(slot.toMatchResult());
@@ -136,6 +137,7 @@ public final class AhnuCourseParser {
             int first=number(b.group(5)),last=b.group(6)==null?first:number(b.group(6));
             if (from<1 || to<from || to>53 || first<1 || last<first || last>13)
                 throw new IllegalArgumentException("周次或节次超出范围");
+            int before=result.size();
             for (int w=from;w<=to;w++) {
                 if (("单".equals(b.group(3)) && w%2==0) || ("双".equals(b.group(3)) && w%2!=0)) continue;
                 LocalDate d=monday.plusWeeks(w-1).plusDays(day);
@@ -145,9 +147,9 @@ public final class AhnuCourseParser {
                 }
                 result.add(new Lesson(w,d,first,last,loc.group(1),loc.group(2).trim(),loc.group(3)));
             }
+            if(result.size()==before)throw new IllegalArgumentException("第 "+from+" 周与单双周标记矛盾，请核对排课");
         }
-        if (result.isEmpty()) throw new IllegalArgumentException("单周或双周条件下没有任何实际课次，请核对排课");
-        if (planned>0 && actual!=planned) throw new IllegalArgumentException("解析出"+actual+"课时，教务显示已安排"+planned+"课时，请核对");
+        if (stated && actual!=planned) throw new IllegalArgumentException("解析出"+actual+"课时，教务显示已安排"+planned+"课时，请核对");
         result.sort(Comparator.comparing((Lesson a)->a.date).thenComparingInt(a->a.first));
         return new Course(title,id.group(1),total,actual,blocks.size(),exempt,retake,false,result);
     }

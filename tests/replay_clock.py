@@ -1,4 +1,4 @@
-"""Replay Kexu's actual foreground timer and summary code on the JVM.
+"""Replay AHNU-class's actual foreground timer and summary code on the JVM.
 
 Requires Python 3.9+ and a JDK with the jdk.compiler module. No Android
 runtime or user data. The Android handler is replaced by a virtual queue.
@@ -54,12 +54,12 @@ public final class ClockReplay {
     Agenda book;
     int stage;
     LocalDate displayed;
-    long shownAt;
+    long shownAt,nextRefresh;
+    Planner plan;
     String header;
     ArrayList<String> labels=new ArrayList<>();
     void redraw(){
-        shownAt=System.now;
-        displayed=Agenda.day(shownAt);
+        trackTime();
         LocalDate day=displayed;
         /*SUMMARY*/
         header=right;
@@ -124,7 +124,32 @@ public final class ClockReplay {
         require(header.equals("已全部结束"),"last lesson ends after resume");
         java.lang.System.out.println("PASS "+startText+" "+length+"+"+rest+"+"+length+" minutes, "+samples+" samples + midnight + resume");
     }
+    void boundary(int page){
+        stage=page;
+        LocalDate date=LocalDate.of(2026,12,13);
+        long start=Planner.millis(date,LocalTime.of(9,0));
+        Planner.Settings options=new Planner.Settings();
+        options.morning="45";
+        String key="manual:test";
+        options.edits.put(key,new Planner.Edit(key,Planner.MID,"英语","","",start,start+60*MIN,15));
+        plan=new Planner(null,BellSchedule.suggested(date),Collections.emptyMap(),options);
+        book=plan.agenda;
+        System.now=start-61*MIN;
+        redraw();armClock();
+        if(page==4||page==5){
+            require(nextRefresh==start-45*MIN,"wake boundary");
+            advance(start-45*MIN+500);
+            require(nextRefresh==start-15*MIN,"last notification boundary");
+            advance(start-15*MIN+500);
+            require(Planner.next(plan.notifications,shownAt)==null,"expired reminder hidden");
+        }
+        require(nextRefresh==start+60*MIN,"event end boundary");
+        advance(start+60*MIN+500);
+        require(labels.equals(Collections.singletonList("已结束")),"end after refresh");
+        java.lang.System.out.println("PASS page "+page+" refresh boundaries");
+    }
     public static void main(String[] args){
+        for(int page:new int[]{1,4,5})new ClockReplay().boundary(page);
         new ClockReplay().pair("2026-12-13T09:32",45,5);
         new ClockReplay().pair("2026-12-13T10:08",5,5);
         new ClockReplay().pair("2026-10-22T14:30",45,5);
@@ -135,11 +160,11 @@ public final class ClockReplay {
 """
 source = (template.replace('/*CLOCK*/', clock).replace('/*REFRESH*/', refresh)
           .replace('/*SUMMARY*/', summary).replace('/*BADGE*/', badge))
-with TemporaryDirectory(prefix='kexu_clock_') as work:
+with TemporaryDirectory(prefix='ahnu_clock_') as work:
     test = Path(work) / 'ClockReplay.java'
     test.write_text(source, encoding='utf-8')
     actual = [str(SRC / (name+'.java')) for name in
-              ['Agenda', 'Schedule', 'AhnuCourseParser', 'CourseCalendar']]
+              ['Agenda', 'Schedule', 'AhnuCourseParser', 'CourseCalendar', 'Planner', 'BellSchedule']]
     run(['java','-m','jdk.compiler/com.sun.tools.javac.Main','-encoding','UTF-8',
          '-d',work,*actual,str(test)],check=True)
     for zone in ['Asia/Shanghai','Asia/Tokyo','America/Los_Angeles']:

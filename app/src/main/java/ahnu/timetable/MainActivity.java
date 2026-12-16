@@ -9,6 +9,8 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.content.res.Configuration;
 import android.os.*;
+import android.provider.CalendarContract;
+import android.provider.CalendarContract.Events;
 import android.view.*;
 import android.webkit.*;
 import android.widget.*;
@@ -26,6 +28,7 @@ public final class MainActivity extends Activity {
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private FrameLayout root;
     NativeScreen ui;
+    UpdateController updates;
     private WebView school;
     private LinearLayout portal;
     private TextView host,readAction,caption;
@@ -47,7 +50,7 @@ public final class MainActivity extends Activity {
         root.removeCallbacks(nextUpdate);
         if(!foreground)return;
         long now=System.currentTimeMillis();
-        root.postDelayed(nextUpdate,Math.max(300,ui.book.nextChange(now)-now+100));
+        root.postDelayed(nextUpdate,Math.max(300,ui.nextRefresh-now+100));
     }
     final CampusArt.Photos photos=new CampusArt.Photos(worker);
     private SharedPreferences prefs,courseFile;
@@ -61,13 +64,17 @@ public final class MainActivity extends Activity {
     }
     private Schedule schedule;
     private CalendarStore store;
-    private Runnable afterPermission;
+    private Runnable afterPermission,deniedPermission;
     private static final String STATE_ICS = "pendingIcsToken";
     private String pendingIcs;
+    private String calendarAfterPost;
+    private long pendingDate;
     private PendingIcs icsDrafts;
     @Override protected void onSaveInstanceState(Bundle out){
         super.onSaveInstanceState(out);
         if(pendingIcs!=null)out.putString(STATE_ICS,pendingIcs);
+        if(calendarAfterPost!=null)out.putString("calendarAfterPost",calendarAfterPost);
+        out.putLong("pendingDate",pendingDate);
     }
     private int jobs;
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
@@ -102,7 +109,9 @@ public final class MainActivity extends Activity {
         super.onCreate(state);
         icsDrafts=new PendingIcs(new File(getNoBackupFilesDir(),"ics-exports"));
         if(state!=null)pendingIcs=state.getString(STATE_ICS);
+        if(state!=null)calendarAfterPost=state.getString("calendarAfterPost");
         prefs=getSharedPreferences("options",MODE_PRIVATE);
+        updates=new UpdateController(this);
         store=new CalendarStore(this);
         root=new FrameLayout(this);
         if(Build.VERSION.SDK_INT>=35){
@@ -116,6 +125,8 @@ public final class MainActivity extends Activity {
         setContentView(root);
         ui.start(prefs.getString("options","{}"));
         bars();
+        if(state!=null)pendingDate=state.getLong("pendingDate");
+        else if(Alerts.DATE.equals(getIntent().getAction()))pendingDate=getIntent().getLongExtra("at",0);
         courseFile=getSharedPreferences("local_course",MODE_PRIVATE);
         String copy=courseFile.getString("copy",null);
         if(copy!=null){
@@ -126,25 +137,26 @@ public final class MainActivity extends Activity {
                 catch(IOException invalid){
                     runOnUiThread(()->{
                         if(isDestroyed()||isFinishing())return;
-                        ui.restore(null,courseFile);
+                        ui.restore(null,courseFile);deliverDate();refreshHome();
                         say("本机课表无法读取，请重新导入。手机日历不受影响。");
                     });
                     return;
                 }
                 runOnUiThread(()->{
                     if(isDestroyed()||isFinishing())return;
-                    schedule=restored;ui.restore(restored,courseFile);showDate(getIntent());
+                    schedule=restored;ui.restore(restored,courseFile);deliverDate();
                 });
             });
-        }else showDate(getIntent());
+        }else deliverDate();
     }
-    private void showDate(Intent i){
-        if(i!=null&&Alerts.DATE.equals(i.getAction())&&school==null){
-            ui.notificationDay(i.getLongExtra("at",0));
-        }
+    private void deliverDate(){
+        if(pendingDate>0&&school==null&&!isDestroyed()&&!isFinishing()&&ui.notificationDay(pendingDate))
+            pendingDate=0;
     }
     @Override protected void onNewIntent(Intent i){
-        super.onNewIntent(i);setIntent(i);showDate(i);
+        super.onNewIntent(i);setIntent(i);
+        if(Alerts.DATE.equals(i.getAction()))pendingDate=i.getLongExtra("at",0);
+        deliverDate();
     }
     // Save the parsed term and its first selection atomically. Selection changes
     // are made at the tap, without relying on any shutdown lifecycle callback.
@@ -175,6 +187,7 @@ public final class MainActivity extends Activity {
         super.onResume();foreground=true;
         if(ui!=null){refreshHome();ui.permissionsChanged();}
         Alerts.refresh(this);
+        updates.resume();
     }
     @Override protected void onPause(){
         foreground=false;refreshId++;root.removeCallbacks(nextUpdate);persistBrowser();super.onPause();
@@ -182,7 +195,7 @@ public final class MainActivity extends Activity {
     void refreshHome(){
         if(!foreground||isDestroyed()||isFinishing())return;
         int seq=++refreshId;
-        if(((schedule!=null||hasCopy())&&!ui.readingCalendar())||checkSelfPermission(Manifest.permission.READ_CALENDAR)!=PackageManager.PERMISSION_GRANTED){
+        if((schedule!=null&&!ui.readingCalendar())||checkSelfPermission(Manifest.permission.READ_CALENDAR)!=PackageManager.PERMISSION_GRANTED){
             ui.agenda(Agenda.EMPTY,false);armClock();return;
         }
         worker.execute(()->{
@@ -205,6 +218,7 @@ public final class MainActivity extends Activity {
             if(!isDestroyed() && !isFinishing()){
                 if(type.equals("error")||type.equals("parsed"))endRead();
                 ui.receive(type,o,schedule);
+                deliverDate();
                 if(type.equals("synced")||type.equals("unchanged")||type.equals("info"))refreshHome();
             }
         });
@@ -266,6 +280,7 @@ public final class MainActivity extends Activity {
                 root.removeCallbacks(show);
                 if(shield.getParent()==root)root.removeView(shield);
                 jobs--;
+                updates.showPending();
             });}
         });
     }
@@ -279,112 +294,163 @@ public final class MainActivity extends Activity {
         if(manager.areNotificationsEnabled()){
             Intent i=new Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
                 .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName())
-                .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID,channel);
+                .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID,Alerts.active(this,channel));
             try{startActivity(i);return;}catch(ActivityNotFoundException|SecurityException ignored){}
         }
         openPermission(false);
     }
+    private boolean shouldRequestPost(){
+        return Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED
+            &&(!prefs.getBoolean("askedPost",false)||shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS));
+    }
     void checkAlerts(boolean wake){checkAlerts(wake,false);}
     void checkAlerts(boolean wake,boolean manual){
         Alerts.channels(this);
-        if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED
-            &&(!prefs.getBoolean("askedPost",false)||shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS))){
+        if(shouldRequestPost()){
             prefs.edit().putBoolean("askedPost",true).apply();
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},76);
         }else if(!Alerts.enabled(this,wake?Alerts.WAKE:manual?Alerts.MANUAL:Alerts.LESSON)){
             String channel=wake?Alerts.WAKE:manual?Alerts.MANUAL:Alerts.LESSON;
-            new AlertDialog.Builder(this).setTitle("开启AHNU class通知")
+            new AlertDialog.Builder(this).setTitle("开启 AHNU-class 通知")
                 .setMessage("设置已保存。请允许通知，并开启对应的通知类别，才能收到提醒或关闭响铃。")
                 .setNegativeButton("稍后",null).setPositiveButton("通知设置",(d,w)->openNotificationSettings(channel)).show();
         }else if(wake&&!Alerts.exact(this))askExact();
     }
     private void askExact(){
         new AlertDialog.Builder(this).setTitle("允许闹钟和提醒")
-            .setMessage("按上课时间准时响铃需要系统授权。开启后回到AHNU class即可。")
+            .setMessage("按上课时间准时响铃需要系统授权。开启后回到 AHNU-class 即可。")
             .setNegativeButton("稍后",null).setPositiveButton("去开启",(d,w)->openPermission(true)).show();
     }
     void openPermission(boolean exact){
         Intent i=exact?new Intent("android.settings.REQUEST_SCHEDULE_EXACT_ALARM",Uri.parse("package:"+getPackageName())):
             new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                 .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName());
-        try{startActivity(i);}catch(ActivityNotFoundException|SecurityException e){say("请从系统设置中打开AHNU class的权限管理");}
+        try{startActivity(i);}catch(ActivityNotFoundException|SecurityException e){say("请从系统设置中打开 AHNU-class 的权限管理");}
     }
-    void checkUpdate(){
-        if(getPackageName().endsWith(".dev")){say("开发版不检查正式安装包更新");return;}
-        task("正在检查更新…",()->{
-            try{
-                AppUpdate.Candidate update=AppUpdate.latest(this);
-                if(update==null){send("info",json("message","当前已是最新版本"));return;}
-                runOnUiThread(()->{
-                    if(isDestroyed()||isFinishing())return;
-                    confirm("发现 AHNU class "+update.version,"下载后由系统安装器确认安装。","下载",()->{
-                        task("正在下载并验证安装包…",()->{
-                            try{
-                                AppUpdate.download(this,update);
-                                runOnUiThread(()->{
-                                    if(!isDestroyed()&&!isFinishing())offerInstall();
-                                });
-                            }catch(Exception ex){updateFailure(ex);}
-                        });
-                    });
-                });
-            }catch(Exception ex){updateFailure(ex);}
-        });
+    boolean readyForPrompt(){
+        return foreground&&!isDestroyed()&&!isFinishing()&&school==null&&jobs==0&&ui.canPrompt()&&hasWindowFocus();
     }
-    private void updateFailure(Exception ex){
-        String message=ex.getMessage();
-        send("info",json("message",ex instanceof IOException&&message!=null&&message.matches(".*[\\u4e00-\\u9fff].*")
-            ?message:"检查或下载更新失败，请检查网络后重试"));
+    @Override public void onWindowFocusChanged(boolean focus){
+        super.onWindowFocusChanged(focus);
+        if(focus&&updates!=null)updates.showPending();
     }
-    void offerInstall(){
-        if(!AppUpdate.apk(this).isFile()){say("尚未下载更新");return;}
-        if(!getPackageManager().canRequestPackageInstalls()){
-            confirm("允许安装更新","在系统设置中允许 AHNU class 安装应用，然后回到设置页点「安装已下载更新」。",
-                "去设置",()->{
-                    try{startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                        Uri.parse("package:"+getPackageName())));}
-                    catch(ActivityNotFoundException e){say("请在系统设置里允许安装来源");}
-                });
+    void offerSavedCalendar(String id,boolean notify){
+        if(notify&&shouldRequestPost()){
+            calendarAfterPost=id;
+            checkAlerts(false,true);
             return;
         }
-        task("正在核对安装签名…",()->{
+        Planner.Entry entry=ui.manualEntry(id);
+        if(entry!=null&&entry.row==null)addToCalendar(entry);
+        else say("请打开已保存的安排，选择「添加到日历」");
+    }
+    void addToCalendar(Planner.Entry entry){
+        LinearLayout choices=new LinearLayout(this);
+        choices.setOrientation(LinearLayout.VERTICAL);choices.setPadding(dp(20),0,dp(20),0);
+        CheckBox note=new CheckBox(this),alarm=new CheckBox(this);
+        note.setText("同时写入备注");
+        alarm.setText("新建日历提醒 · "+PlanEditor.lead(entry.before));
+        if(!entry.item.description.isEmpty())choices.addView(note);
+        if(entry.before>=0)choices.addView(alarm);
+        Agenda.Item row=entry.item;
+        String time=row.date+"  "+Agenda.clock(row.start)+"–"+Agenda.clock(row.end);
+        String hint=entry.before<0?"":Alerts.enabled(this,Alerts.MANUAL)?
+            "应用提醒独立生效，开启日历提醒可能收到两次通知。":"应用通知尚未开启，可在「提醒与闹钟」中设置。";
+        new AlertDialog.Builder(this).setTitle("添加到日历").setView(choices)
+            .setMessage(entry.type+" · "+row.title+"\n"+time+(row.place.isEmpty()?"":"\n"+row.place)+
+                "\n\n直接写入「"+CalendarStore.LABEL+"」。"+hint)
+            .setPositiveButton("直接写入",(d,w)->{
+                Schedule.Event event=entry.calendarEvent(note.isChecked(),alarm.isChecked());
+                access(()->reviewManual(event),()->otherCalendar(event,"未授权日历，仍可使用以下方式添加。"));
+            })
+            .setNeutralButton("其他方式",(d,w)->otherCalendar(entry.calendarEvent(note.isChecked(),alarm.isChecked()),
+                "无需日历权限。请只选一种方式，避免重复添加。"))
+            .setNegativeButton("取消",null).show();
+    }
+    private void reviewManual(Schedule.Event event){
+        task("正在核对手动日程…",()->{
             try{
-                AppUpdate.verify(this,AppUpdate.apk(this),null);
+                CalendarStore.Plan plan=store.inspectManual(event);
+                if(plan.changed==0){
+                    if(plan.added>0)store.writeManual(event,plan);
+                    manualSaved(event,plan.same>0?"日历中已有这项安排":"已写入手机日历");
+                    return;
+                }
                 runOnUiThread(()->{
                     if(isDestroyed()||isFinishing())return;
-                    Uri packageUri=UpdatePackageProvider.uri(this);
-                    Intent view=new Intent(Intent.ACTION_VIEW).setDataAndType(packageUri,"application/vnd.android.package-archive")
-                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                    view.setClipData(ClipData.newRawUri("AHNU class",packageUri));
-                    try{startActivity(view);}catch(ActivityNotFoundException|SecurityException e){say("系统安装器不可用，请检查安装权限");}
+                    confirm("更新已有日程？",plan.example+"\n\n将替换原日程的标题、时间、地点和备注，保留原有日历提醒。"+
+                        (event.description.isEmpty()?"本次未包含备注，原备注将清空。":""),"确认更新",()->
+                        task("正在更新手动日程…",()->{
+                            try{store.writeManual(event,plan);manualSaved(event,"已更新手机日历");}
+                            catch(Exception e){manualFailed(event,e);}
+                        }));
                 });
-            }catch(Exception ex){updateFailure(ex);}
+            }catch(Exception e){manualFailed(event,e);}
         });
     }
-    void addToCalendar(Agenda.Item row,String type,String key){
-        access(()->task("正在写入手动日程…",()->{
-            store.writeManual(row,type,key);
-            send("info",json("message","已写入手机日历 · 课序 · 安师大"));
-        }));
+    private void manualSaved(Schedule.Event event,String title){
+        runOnUiThread(()->{
+            if(isDestroyed()||isFinishing())return;
+            new AlertDialog.Builder(this).setTitle(title)
+                .setMessage(event.title+"\n"+Agenda.day(event.start)+"  "+Agenda.clock(event.start)+
+                    "\n\n请在手机日历中勾选「"+CalendarStore.LABEL+"」。以后修改或删除应用内的安排，不会自动更改手机日历。")
+                .setNegativeButton("完成",null).setPositiveButton("查看日历",(d,w)->action(json("action","calendar","time",event.start))).show();
+        });
+    }
+    private void manualFailed(Schedule.Event event,Exception error){
+        runOnUiThread(()->{
+            if(isDestroyed()||isFinishing())return;
+            String reason=error instanceof IllegalStateException?error.getMessage():"手机日历未能完成写入或核对。";
+            otherCalendar(event,reason+"\n请先检查手机日历，确定没有这条日程后再使用其他方式。");
+        });
+    }
+    private void otherCalendar(Schedule.Event event,String reason){
+        new AlertDialog.Builder(this).setTitle("其他添加方式").setMessage(reason+
+            "\n\n使用系统编辑器时，请在日历中核对时间、提醒并保存。")
+            .setPositiveButton("系统日历编辑",(d,w)->editInCalendar(event))
+            .setNeutralButton("导出 ICS",(d,w)->exportManual(event)).setNegativeButton("取消",null).show();
+    }
+    private void editInCalendar(Schedule.Event event){
+        Intent insert=new Intent(Intent.ACTION_INSERT,Events.CONTENT_URI)
+            .putExtra(Events.TITLE,event.title).putExtra(Events.EVENT_LOCATION,event.location)
+            .putExtra(Events.DESCRIPTION,event.description).putExtra(Events.EVENT_TIMEZONE,CalendarStore.TZ)
+            .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME,event.start)
+            .putExtra(CalendarContract.EXTRA_EVENT_END_TIME,event.end);
+        try{startActivity(insert);return;}catch(ActivityNotFoundException|SecurityException ignored){}
+        try{startActivity(new Intent(insert).setAction(Intent.ACTION_EDIT).setType("vnd.android.cursor.item/event"));}
+        catch(ActivityNotFoundException|SecurityException e){
+            confirm("无法打开系统日历编辑器","可以保存 ICS 文件，再用支持导入的日历打开。","导出 ICS",()->exportManual(event));
+        }
+    }
+    private void exportManual(Schedule.Event event){
+        exportIcs(Collections.singletonList(event),"AHNU-class-"+Agenda.day(event.start)+".ics");
     }
     private void access(Runnable ready){
+        access(ready,()->send("error",json("message","未授权日历。可以导出 ICS，或在系统设置中授予日历权限。")));
+    }
+    private void access(Runnable ready,Runnable denied){
         if(calendarAccess()){ready.run();return;}
-        afterPermission=ready;
+        afterPermission=ready;deniedPermission=denied;
         requestPermissions(new String[]{Manifest.permission.READ_CALENDAR,Manifest.permission.WRITE_CALENDAR},PERMS);
     }
     @Override public void onRequestPermissionsResult(int req,String[] p,int[] grants){
         super.onRequestPermissionsResult(req,p,grants);
         if(req==76){
             Alerts.refresh(this);ui.permissionsChanged();
-            if(grants.length==0||grants[0]!=0)say("已保留设置。允许通知后，AHNU class才能发送提醒和响铃。");
+            if(calendarAfterPost!=null){
+                String id=calendarAfterPost;calendarAfterPost=null;
+                offerSavedCalendar(id,false);
+                return;
+            }
+            if(grants.length==0||grants[0]!=0)say("已保留设置。允许通知后，AHNU-class 才能发送提醒和响铃。");
             else if(!Alerts.exact(this)&&ui.wakeRequested())askExact();
             return;
         }
         if(req!=PERMS)return;
-        Runnable f=afterPermission; afterPermission=null;
+        Runnable f=calendarAccess()?afterPermission:deniedPermission;
+        afterPermission=deniedPermission=null;
         if(f==null)return;
-        if(grants.length==2 && grants[0]==0 && grants[1]==0)f.run();
-        else send("error",json("message","未授权日历。可以导出 ICS，或在系统设置中授予日历权限。"));
+        f.run();
     }
     private void dispatch(JSONObject o)throws Exception{
         switch(o.getString("action")){
@@ -395,7 +461,7 @@ public final class MainActivity extends Activity {
             case "forgetName":
                 forgetName();ui.redraw();say("已清除本机欢迎语中的姓名");break;
             case "forget":
-                confirm("清除登录状态","将清除AHNU class内教务网页的 Cookie 和网站存储，不影响外部浏览器。","清除",()->{
+                confirm("清除登录状态","将清除 AHNU-class 内教务网页的 Cookie 和网站存储，不影响外部浏览器。","清除",()->{
                     prefs.edit().remove(SEEN_HOME).apply();
                     forgetName();ui.redraw();
                     WebStorage.getInstance().deleteAllData();
@@ -406,7 +472,9 @@ public final class MainActivity extends Activity {
                 });break;
             case "prefs": prefs.edit().putString("options",o.getJSONObject("value").toString()).apply();Alerts.refresh(this);break;
             case "readCalendar":
-                access(()->send("info",json("message","正在读取AHNU class日历")));break;
+                access(()->send("info",json("message","正在读取 AHNU-class 日历")));break;
+            case "viewCalendar":
+                access(()->{cancel();ui.calendarView(null);});break;
             case "clear":schedule=null;courseFile.edit().clear().apply();PlannerStore.clearBound(this);break;
             case "parse":{
                 WebView source=school;
@@ -445,9 +513,9 @@ public final class MainActivity extends Activity {
                 LocalDate term=LocalDate.parse(o.getString("monday"));
                 access(()->task("正在检查本学期日程…",()->{
                     Map<String,Long> matches=store.owned(term);
-                    if(matches.isEmpty()){send("info",json("message","这个学期没有AHNU class直接写入的日程"));return;}
+                    if(matches.isEmpty()){send("info",json("message","这个学期没有 AHNU-class 直接写入的日程"));return;}
                     runOnUiThread(()->{if(!isDestroyed())confirm("移除 "+matches.size()+" 次课？",
-                        "仅移除AHNU class直接写入的、首周为 "+term+" 的课程，包含过去的日程。此操作无法撤销。手动导入的 ICS 不受影响。",
+                        "仅移除 AHNU-class 直接写入的、首周为 "+term+" 的课程，包含过去的日程。此操作无法撤销。手动导入的 ICS 不受影响。",
                         "确认移除",()->task("正在移除课次…",()->{store.remove(term,matches);send("info",json("message","已移除 "+matches.size()+" 次课"));}));});
                 }));break;
             case "sync":case "export":prepare(o);break;
@@ -458,7 +526,7 @@ public final class MainActivity extends Activity {
                             .buildUpon().appendPath("time").appendPath(String.valueOf(time)).build()));
                     else startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CALENDAR));
                 }
-                catch(ActivityNotFoundException ex){say("请打开系统日历，勾选「课序 · 安师大」");}
+                catch(ActivityNotFoundException|SecurityException ex){say("请打开系统日历，勾选「"+CalendarStore.LABEL+"」");}
                 break;
         }
     }
@@ -487,28 +555,29 @@ public final class MainActivity extends Activity {
         String range=begin.format(java.time.format.DateTimeFormatter.ofPattern("yyyy 年 M 月 d 日"))+
                 (begin.equals(last)?"":" 至 "+last.format(java.time.format.DateTimeFormatter.ofPattern(
                     begin.getYear()==last.getYear()?"M 月 d 日":"yyyy 年 M 月 d 日")))+"\n"+
-                (reminder<0?"不提醒":"提前 "+reminder+" 分钟提醒");
+                "新增课次"+(reminder<0?"不提醒":"提前 "+reminder+" 分钟提醒")+"，已有日历提醒保持不变。";
         if(sync){
             if(calendarAccess())review(s,events,warning+range,false);
             else confirm("写入 "+events.size()+" 次课？",warning+range+
                     "\n\n需要日历权限才能写入。",
                     "写入日历",()->access(()->review(s,events,warning+range,true)));
         }else{
-            Runnable export=()->{
-                if(pendingIcs!=null){say("请先完成或取消上一次导出");return;}
-                try{
-                    pendingIcs=icsDrafts.stage(CourseCalendar.ics(events));
-                    Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                            .setType("text/calendar").putExtra(Intent.EXTRA_TITLE,"AHNU class-"+s.monday+".ics");
-                    startActivityForResult(i,SAVE);
-                }catch(Exception e){
-                    icsDrafts.discard(pendingIcs);
-                    pendingIcs=null;
-                    fail(e);
-                }
-            };
+            Runnable export=()->exportIcs(events,"AHNU-class-"+s.monday+".ics");
             if(conflict)confirm("仍然导出？",warning+"请确认是否保留冲突的日程。","导出",export);
             else export.run();
+        }
+    }
+    private void exportIcs(List<Schedule.Event> events,String fileName){
+        if(pendingIcs!=null){cancel();say("请先完成或取消上一次导出");return;}
+        try{
+            pendingIcs=icsDrafts.stage(CourseCalendar.ics(events));
+            Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("text/calendar").putExtra(Intent.EXTRA_TITLE,fileName);
+            startActivityForResult(i,SAVE);
+        }catch(Exception e){
+            icsDrafts.discard(pendingIcs);
+            pendingIcs=null;
+            fail(e instanceof ActivityNotFoundException?new IllegalStateException("未找到系统文件保存工具"):e);
         }
     }
     private void review(Schedule s,List<Schedule.Event> events,String range,boolean initialConsent){
@@ -535,15 +604,27 @@ public final class MainActivity extends Activity {
             });
         });
     }
-    void syncAlerts(LocalDate monday,List<Agenda.Item> pending,int minutes){
-        access(()->task("正在更新课前提醒…",()->{
-            int count=store.updateAlerts(monday,pending,minutes,System.currentTimeMillis());
-            send("info",json("message",count==0?"没有需要调整的提醒":"已更新 "+count+" 次课的提醒"));
-        }));
+    void reviewAlerts(LocalDate monday,int minutes){
+        task("正在核对日历提醒…",()->{
+            Map<String,CalendarStore.Entry> pending=store.alertChanges(monday,minutes,System.currentTimeMillis());
+            if(pending.isEmpty()){send("info",json("message","已保存默认设置，无需调整已有课次"));return;}
+            runOnUiThread(()->{
+                if(isFinishing()||isDestroyed())return;
+                String label=minutes<0?"关闭提醒":"提前 "+minutes+" 分钟提醒";
+                new AlertDialog.Builder(this).setTitle("同步到已有课程？")
+                    .setMessage("默认设置已保存。本学期有 "+pending.size()+" 次未开始的课可改为"+label+
+                        "。\n\n只更新「"+CalendarStore.LABEL+"」中的课程，保留多个提醒和手动日程。")
+                    .setNegativeButton("仅用于新导入",(d,w)->cancel()).setOnCancelListener(d->cancel())
+                    .setPositiveButton("同步提醒",(d,w)->task("正在更新日历提醒…",()->{
+                        int count=store.updateAlerts(monday,pending,minutes,System.currentTimeMillis());
+                        send("info",json("message","已更新 "+count+" 次课的提醒"));
+                    })).show();
+            });
+        });
     }
     void removeOne(Agenda.Item item){
         confirm("移除这一次课？",item.title+"\n"+item.date+"   "+Agenda.clock(item.start)+"–"+Agenda.clock(item.end)
-                +"\n\n只移除这条AHNU class日程。以后重新导入课表时，仍需取消勾选此课次。","确认移除",()->
+                +"\n\n只移除这条 AHNU-class 日程。以后重新导入课表时，仍需取消勾选此课次。","确认移除",()->
             access(()->task("正在移除课次…",()->{
                 store.removeOne(item);
                 send("info",json("message","已移除这一次课"));
@@ -551,6 +632,7 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int req,int code,Intent data){
         super.onActivityResult(req,code,data);
+        if(req==UpdateController.SOURCES){updates.permissionResult();return;}
         if(req!=SAVE)return;
         String token=pendingIcs;pendingIcs=null;
         if(code!=RESULT_OK || data==null || data.getData()==null){
@@ -758,10 +840,12 @@ public final class MainActivity extends Activity {
         root.removeView(portal);
         if(w!=null){portal.removeView(w);w.destroy();}
         portal=null;ui.panel.setVisibility(View.VISIBLE);
+        deliverDate();
+        updates.showPending();
     }
     @Override public void onBackPressed(){
         if(school!=null){if(Portal.isHome(school.getUrl())||!school.canGoBack())closeSchool();else school.goBack();return;}
         if(!ui.back())moveTaskToBack(true);
     }
-    @Override protected void onDestroy(){closeSchool();worker.shutdown();super.onDestroy();}
+    @Override protected void onDestroy(){pendingDate=0;updates.destroy();closeSchool();worker.shutdown();super.onDestroy();}
 }

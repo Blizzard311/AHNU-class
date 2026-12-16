@@ -41,7 +41,7 @@ public final class PortalProbe extends Instrumentation {
     }
     private void check(boolean result,String label){
         if(!result)throw new AssertionError(label);
-        log.append(label).append(" OK\n");android.util.Log.i("KexuTest",label+" OK");
+        log.append(label).append(" OK\n");android.util.Log.i("AHNU-class",label+" OK");
     }
     private boolean until(BooleanSupplier done,int attempts)throws Exception{
         for(int i=0;i<attempts;i++){

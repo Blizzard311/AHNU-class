@@ -40,7 +40,7 @@ public final class CourseCalendar {
         StringBuilder out=new StringBuilder();
         line(out,"BEGIN:VCALENDAR");
         line(out,"VERSION:2.0");
-        line(out,"PRODID:-//Blizzard311//Kexu 0.6//ZH");
+        line(out,"PRODID:-//Blizzard311//AHNU-class//ZH");
         line(out,"CALSCALE:GREGORIAN");
         String now=UTC.format(Instant.now());
         for (Schedule.Event e:events) {

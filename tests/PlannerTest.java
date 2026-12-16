@@ -76,6 +76,7 @@ public final class PlannerTest {
             long at=t(0,"07:30");
             List<Planner.Signal> near=Arrays.asList(ctor.newInstance(at,first,false),ctor.newInstance(at+1000,first,false));
             check(Planner.due(near,at,at).size()==1);
+            check(Planner.due(near,at+1000,at).isEmpty());
             check(Planner.due(near,at,at+1000).size()==2);
         }catch(ReflectiveOperationException e){throw new AssertionError(e);}
         check(Planner.due(p.notifications,t(0,"07:30"),t(0,"08:01")).stream()
@@ -87,6 +88,19 @@ public final class PlannerTest {
         check(Planner.due(p.wakes,t(1,"13:45"),t(1,"14:02")).isEmpty());
         check(Planner.due(p.wakes,0,t(1,"14:00")).isEmpty());
         check(p.byKey.get("manual:exam2").reminder()==t(0,"14:00"));
+        Planner.Entry exam=p.byKey.get("manual:exam2");
+        Schedule.Event safe=exam.calendarEvent(false,false),withNotes=exam.calendarEvent(true,true);
+        check(safe.description.isEmpty()&&safe.reminder==-1&&safe.title.startsWith(Planner.MID));
+        check(withNotes.description.equals("备注")&&withNotes.reminder==1440&&withNotes.id.equals(safe.id));
+        String event=CourseCalendar.ics(Collections.singletonList(safe));
+        check(!event.contains("VALARM")&&!event.contains("备注")&&event.contains("LOCATION:教室"));
+        check(CourseCalendar.ics(Collections.singletonList(withNotes)).contains("TRIGGER:-PT1440M"));
+        long target=t(1,"07:30");
+        check(Planner.nextClockOccurrence(target,t(0,"19:00"),Schedule.CHINA));
+        check(Planner.nextClockOccurrence(target,t(0,"19:00"),ZoneId.of("America/Los_Angeles")));
+        check(!Planner.nextClockOccurrence(target,t(0,"07:29"),Schedule.CHINA));
+        check(!Planner.nextClockOccurrence(target,target,Schedule.CHINA));
+        check(!Planner.nextClockOccurrence(target,target+1000,Schedule.CHINA));
         p=plan(null,o);check(p.wakes.size()==3&&p.entries.size()==6&&p.notifications.size()==6);
         o.edits.remove("manual:exam");check(plan(null,o).wakes.size()==2);
         o.edits.clear();

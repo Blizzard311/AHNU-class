@@ -19,8 +19,13 @@ final class CalendarStore {
     private static final String ORIGINAL="io.github.blizzard311.kexu";
     static final String LOCAL=CalendarContract.ACCOUNT_TYPE_LOCAL;
     static final String TZ="Asia/Shanghai";
-    static final String LABEL="课序 · 安师大";
+    static final String LABEL="AHNU-class · 安师大";
+    private static final String LEGACY_LABEL="课序 · 安师大";
     static final String PREFIX="kexu://lesson/";
+    private static final String MANUAL="kexu://manual/";
+    private static String tag(Schedule.Event e){
+        return e.id.startsWith("manual:")?MANUAL+Uri.encode(e.id):PREFIX+e.id;
+    }
     static final String FILTER=Events.CALENDAR_ID+"=? AND "+Events.CUSTOM_APP_PACKAGE+" IN (?,?) AND "+
             Events.CUSTOM_APP_URI+"=? AND "+Events._ID+"=? AND "+Events.DELETED+"=0";
     CalendarStore(Context context) {
@@ -29,12 +34,16 @@ final class CalendarStore {
         owner=calendarKey+".local"; resolver=context.getContentResolver();
     }
     private long calendar(boolean create) {
-        try(Cursor c=resolver.query(Calendars.CONTENT_URI,new String[]{Calendars._ID},
+        try(Cursor c=resolver.query(Calendars.CONTENT_URI,new String[]{Calendars._ID,Calendars.CALENDAR_DISPLAY_NAME},
                 Calendars.ACCOUNT_NAME+"=? AND "+Calendars.ACCOUNT_TYPE+"=? AND "+Calendars.NAME+"=?",
                 new String[]{owner,LOCAL,calendarKey},null)) {
             if(c==null)throw new IllegalStateException("本机日历尚未就绪，请稍后重试或导出 ICS");
-            if(c.getCount()>1)throw new IllegalStateException("出现多个课序日历，请先检查系统日历");
-            if(c.moveToFirst())return c.getLong(0);
+            if(c.getCount()>1)throw new IllegalStateException("出现多个 AHNU-class 日历，请先检查系统日历");
+            if(c.moveToFirst()){
+                long id=c.getLong(0);
+                if(create&&LEGACY_LABEL.equals(c.getString(1)))renameDefault(id);
+                return id;
+            }
         }
         if(!create)return -1;
         Uri u=Calendars.CONTENT_URI.buildUpon()
@@ -54,20 +63,36 @@ final class CalendarStore {
         if(saved==null)throw new IllegalStateException("无法创建本地日历，可改用导出 ICS");
         return ContentUris.parseId(saved);
     }
+    // Only on an explicit write, retain the original account, calendar ID and user-chosen names.
+    private void renameDefault(long calendarId){
+        ContentValues values=new ContentValues();
+        values.put(Calendars.CALENDAR_DISPLAY_NAME,LABEL);
+        try{
+            // AOSP treats any selection starting with "_id=" as a single numeric ID.
+            resolver.update(Calendars.CONTENT_URI,values,Calendars.ACCOUNT_NAME+"=? AND "+
+                Calendars.ACCOUNT_TYPE+"=? AND "+Calendars.NAME+"=? AND "+Calendars._ID+"=? AND "+
+                Calendars.CALENDAR_DISPLAY_NAME+"=?",new String[]{owner,LOCAL,calendarKey,Long.toString(calendarId),LEGACY_LABEL});
+        }catch(RuntimeException ignored){
+            // Some calendar providers only allow users to change the display name.
+        }
+    }
     static final class Entry {
         long id, start,end; String title,place,description;
-        int minutes=-1,alarms;
+        final List<Integer> alerts=new ArrayList<>();
         boolean unchanged(Entry other){
             return other!=null && id==other.id && start==other.start && end==other.end &&
                 Objects.equals(title,other.title) && Objects.equals(place,other.place) &&
-                Objects.equals(description,other.description) && minutes==other.minutes && alarms==other.alarms;
+                Objects.equals(description,other.description) && alerts.equals(other.alerts);
         }
         boolean sameDetails(Schedule.Event e){
-            return start==e.start && end==e.end && e.title.equals(title) && e.location.equals(place)
-                    && e.description.equals(description);
+            return start==e.start && end==e.end && e.title.equals(title) && e.location.equals(place==null?"":place)
+                    && e.description.equals(description==null?"":description);
+        }
+        boolean hasAlert(int minutes){
+            return minutes<0?alerts.isEmpty():alerts.size()==1&&alerts.get(0)==minutes;
         }
         boolean matches(Schedule.Event e){
-            return sameDetails(e) && minutes==e.reminder && alarms==(e.reminder<0?0:1);
+            return sameDetails(e)&&hasAlert(e.reminder);
         }
     }
     /** A projection of this app's marked local events only. Never query other calendars for the week view. */
@@ -80,7 +105,7 @@ final class CalendarStore {
         try(Cursor c=resolver.query(Events.CONTENT_URI,new String[]{Events.TITLE,Events.EVENT_LOCATION,
                 Events.DTSTART,Events.DTEND,Events.CUSTOM_APP_URI,Events.DESCRIPTION,Events._ID},selection,
                 new String[]{Long.toString(cal),app,calendarKey,PREFIX+"%"},null)){
-            if(c==null)throw new IllegalStateException("无法读取课序日历");
+            if(c==null)throw new IllegalStateException("无法读取 AHNU-class 日历");
             while(c.moveToNext()){
                 String tag=c.getString(4);
                 if(tag==null || !tag.startsWith(PREFIX) ||
@@ -96,33 +121,13 @@ final class CalendarStore {
         return new Agenda(items);
     }
     /** Explicit export of one manual item. Kept separate from lesson synchronization. */
-    void writeManual(Agenda.Item item,String type,String key){
-        if(!key.startsWith("manual:")||item.end<=item.start)throw new IllegalArgumentException("无效的手动日程");
-        long cal=calendar(true);
-        String tag="kexu://manual/"+Uri.encode(key);
-        String selector=Events.CALENDAR_ID+"=? AND "+Events.CUSTOM_APP_PACKAGE+"=? AND "
-            +Events.CUSTOM_APP_URI+"=? AND "+Events.DELETED+"=0";
-        String[] selection={Long.toString(cal),app,tag};
-        long existing=-1;
-        try(Cursor c=resolver.query(Events.CONTENT_URI,new String[]{Events._ID},selector,selection,null)){
-            if(c==null)throw new IllegalStateException("无法读取手机日历");
-            if(c.moveToFirst()){
-                existing=c.getLong(0);
-                if(c.moveToNext())throw new IllegalStateException("手机日历已有重复日程，请先核对");
-            }
-        }
-        ContentValues v=new ContentValues();
-        v.put(Events.CALENDAR_ID,cal);v.put(Events.CUSTOM_APP_PACKAGE,app);v.put(Events.CUSTOM_APP_URI,tag);
-        v.put(Events.TITLE,type+" · "+item.title);v.put(Events.EVENT_LOCATION,item.place);
-        v.put(Events.DESCRIPTION,item.description);
-        v.put(Events.DTSTART,item.start);v.put(Events.DTEND,item.end);v.put(Events.EVENT_TIMEZONE,TZ);
-        if(existing<0){
-            v.put(Events.HAS_ALARM,0); // The app's own reminder is independent.
-            if(resolver.insert(Events.CONTENT_URI,v)==null)throw new IllegalStateException("手机日历未接受此日程");
-        }else if(resolver.update(Events.CONTENT_URI,v,selector+" AND "+Events._ID+"=?",
-            new String[]{selection[0],selection[1],selection[2],Long.toString(existing)})!=1){
-            throw new IllegalStateException("手机日历已变化，请重新添加");
-        }
+    Plan inspectManual(Schedule.Event event){
+        if(!event.id.startsWith("manual:"))throw new IllegalArgumentException("请选择手动日程");
+        return new Plan(read(calendar(false),tag(event),true),Collections.singletonList(event),null,System.currentTimeMillis());
+    }
+    void writeManual(Schedule.Event event,Plan expected)throws Exception{
+        if(!event.id.startsWith("manual:"))throw new IllegalArgumentException("请选择手动日程");
+        save(calendar(true),tag(event),Collections.singletonList(event),expected);
     }
     Entry upcoming(long now){
         Agenda.Item first=agenda().next(now);
@@ -132,22 +137,27 @@ final class CalendarStore {
         return next;
     }
     private Map<String,Entry> read(long cal,LocalDate monday,boolean includeReminders){
+        return read(cal,PREFIX+monday+"/",includeReminders);
+    }
+    private Map<String,Entry> read(long cal,String base,boolean includeReminders){
         Map<String,Entry> all=new HashMap<>();
         if(cal<0)return all;
-        String base=PREFIX+monday+"/";
+        boolean manual=base.startsWith(MANUAL);
         Map<Long,Entry> alerted=new HashMap<>();
         String[] fields={Events._ID,Events.CUSTOM_APP_URI,Events.DTSTART,Events.DTEND,
-                Events.TITLE,Events.EVENT_LOCATION,Events.DESCRIPTION,Events.HAS_ALARM};
+                Events.TITLE,Events.EVENT_LOCATION,Events.DESCRIPTION};
         try(Cursor c=resolver.query(Events.CONTENT_URI,fields,Events.CALENDAR_ID+"=? AND "+Events.DELETED+
-                "=0 AND "+Events.CUSTOM_APP_PACKAGE+" IN (?,?) AND "+Events.CUSTOM_APP_URI+" LIKE ?",new String[]{String.valueOf(cal),app,calendarKey,base+"%"},null)){
-            if(c==null)throw new IllegalStateException("未能读取课序日历");
+                "=0 AND "+Events.CUSTOM_APP_PACKAGE+" IN (?,?) AND "+Events.CUSTOM_APP_URI+(manual?"=?":" LIKE ?"),
+                new String[]{String.valueOf(cal),app,calendarKey,manual?base:base+"%"},null)){
+            if(c==null)throw new IllegalStateException("未能读取 AHNU-class 日历");
             while(c.moveToNext()){
                 String tag=c.getString(1);
-                if(tag==null || !tag.startsWith(base) || !tag.substring(base.length()).matches("[0-9]{8}/[0-9]{4}-[0-9]{2}-[0-9]{2}/[0-9]{1,2}"))continue;
+                if(tag==null||!tag.startsWith(base))continue;
+                if(manual?!base.equals(tag):!tag.substring(base.length()).matches("[0-9]{8}/[0-9]{4}-[0-9]{2}-[0-9]{2}/[0-9]{1,2}"))continue;
                 Entry row=new Entry(); row.id=c.getLong(0); row.start=c.getLong(2); row.end=c.getLong(3);
                 row.title=c.getString(4); row.place=c.getString(5); row.description=c.getString(6);
-                if(all.put(tag,row)!=null) throw new IllegalStateException("课序日历中有重复标记，请先在系统日历检查");
-                if(includeReminders && c.getInt(7)!=0)alerted.put(row.id,row);
+                if(all.put(tag,row)!=null) throw new IllegalStateException("AHNU-class 日历中有重复标记，请先在系统日历检查");
+                if(includeReminders)alerted.put(row.id,row);
             }
         }
         // Query only our own event IDs. A large term needs a few round trips, not one per lesson.
@@ -163,10 +173,11 @@ final class CalendarStore {
                 if(alarms==null)throw new IllegalStateException("未能读取课程提醒，请稍后重试");
                 while(alarms.moveToNext()){
                     Entry row=alerted.get(alarms.getLong(0));
-                    if(row!=null){row.minutes=alarms.getInt(1);row.alarms++;}
+                    if(row!=null)row.alerts.add(alarms.getInt(1));
                 }
             }
         }
+        for(Entry row:alerted.values())Collections.sort(row.alerts);
         return all;
     }
     static final class Plan {
@@ -179,8 +190,8 @@ final class CalendarStore {
             before=old;
             Set<String> codes=new HashSet<>();
             for(Schedule.Event e:events){
-                codes.add(e.id.split("/")[1]);
-                Entry prior=old.get(PREFIX+e.id);
+                if(schedule!=null)codes.add(e.id.split("/")[1]);
+                Entry prior=old.get(tag(e));
                 if(prior==null)added++;
                 else if(prior.sameDetails(e)){same++;continue;}
                 else {
@@ -189,9 +200,8 @@ final class CalendarStore {
                         String change;
                         if(!e.location.equals(prior.place))change="地点改为 "+e.location;
                         else if(e.start!=prior.start||e.end!=prior.end)change="时间改为 "+Agenda.clock(e.start)+"–"+Agenda.clock(e.end);
-                        else if(!e.title.equals(prior.title))change="课程名称已更新";
-                        else if(!e.description.equals(prior.description))change="课程信息已更新";
-                        else change=e.reminder<0?"取消课前提醒":"改为提前 "+e.reminder+" 分钟提醒";
+                        else if(!e.title.equals(prior.title))change="名称已更新";
+                        else change="日程说明已更新";
                         example=Agenda.day(e.start)+"  "+e.title+"·"+change;
                     }
                 }
@@ -224,7 +234,7 @@ final class CalendarStore {
         }
         void validate(Map<String,Entry> actual,List<Schedule.Event> events){
             for(Schedule.Event event:events){
-                String key=PREFIX+event.id;
+                String key=tag(event);
                 Entry was=before.get(key),is=actual.get(key);
                 if(was==null?is!=null:!was.unchanged(is))
                     throw new IllegalStateException("核对期间日历已变化，请重新确认本次更新");
@@ -270,12 +280,16 @@ final class CalendarStore {
         if(events.isEmpty())throw new IllegalArgumentException("请选择课次");
         long cal=calendar(true);
         checkOtherTermDuplicates(cal,events);
-        Map<String,Entry> all=read(cal,monday,true);
+        return save(cal,PREFIX+monday+"/",events,expected);
+    }
+    private String save(long cal,String scope,List<Schedule.Event> events,Plan expected)throws Exception{
+        Map<String,Entry> all=read(cal,scope,true);
         if(expected!=null)expected.validate(all,events);
         ArrayList<ContentProviderOperation> ops=new ArrayList<>();
         int added=0,changed=0,same=0;
         for(Schedule.Event e:events){
-            String tag=PREFIX+e.id;
+            String tag=tag(e);
+            if(!tag.startsWith(scope))throw new IllegalArgumentException("日程范围已变化，请重新核对");
             Entry old=all.get(tag);
             if(old!=null && old.sameDetails(e)){same++;continue;}
             ContentValues v=new ContentValues();
@@ -301,42 +315,43 @@ final class CalendarStore {
             if(ops.size()>=100)commit(ops);
         }
         commit(ops);
-        Map<String,Entry> check=read(cal,monday,true);
+        Map<String,Entry> check=read(cal,scope,true);
         for(Schedule.Event e:events){
-            Entry entry=check.get(PREFIX+e.id);
-            if(entry==null || (all.containsKey(PREFIX+e.id)?!entry.sameDetails(e):!entry.matches(e)))
+            String tag=tag(e);
+            Entry entry=check.get(tag);
+            if(entry==null || (all.containsKey(tag)?!entry.sameDetails(e):!entry.matches(e)))
                 throw new IllegalStateException("写入后未能核对全部日程，请先检查系统日历，避免再次添加");
         }
         return "新增 "+added+" 次，更新 "+changed+" 次，未变 "+same+" 次";
     }
-    // Scope this operation to the explicitly confirmed, not-yet-started items.
-    // Skip entries with more than one custom alert and preserve every other event field.
-    int updateAlerts(LocalDate term, List<Agenda.Item> expected, int minutes, long now)throws Exception{
+    // Only explicit alert updates may replace a single existing reminder. The preview
+    // comes from the provider even if the user has a complete local timetable.
+    Map<String,Entry> alertChanges(LocalDate term,int minutes,long now){
+        Map<String,Entry> result=read(calendar(false),term,true);
+        result.values().removeIf(e->e.start<=now||e.alerts.size()>1||e.hasAlert(minutes));
+        return result;
+    }
+    int updateAlerts(LocalDate term,Map<String,Entry> expected,int minutes,long now)throws Exception{
         if(!Arrays.asList(-1,5,10,15,20,30,60).contains(minutes))throw new IllegalArgumentException("提醒时间无效");
         long cal=calendar(false);
         Map<String,Entry> entries=read(cal,term,true);
-        Map<Long,Agenda.Item> wanted=new HashMap<>();
-        for(Agenda.Item item:expected)if(item.start>now && term.equals(item.term))wanted.put(item.id,item);
         Map<String,Entry> change=new LinkedHashMap<>();
-        for(Map.Entry<String,Entry> row:entries.entrySet()){
+        for(Map.Entry<String,Entry> row:expected.entrySet()){
             Entry e=row.getValue();
-            Agenda.Item target=wanted.remove(e.id);
-            if(target==null)continue;
-            if(!new Agenda.Item(e.id,e.start,e.end,e.title,e.place,e.description,term).equals(target))
-                throw new IllegalStateException("课次已变化，请返回首页后重试");
-            if(e.alarms>1)continue;
-            if(e.minutes!=minutes || (minutes<0&&e.alarms>0))change.put(row.getKey(),e);
+            if(e.start<=now||e.alerts.size()>1||e.hasAlert(minutes))continue;
+            if(!e.unchanged(entries.get(row.getKey())))throw new IllegalStateException("日历或提醒已变化，请重新确认");
+            change.put(row.getKey(),e);
         }
-        if(!wanted.isEmpty())throw new IllegalStateException("日历已变化，请重新确认");
         ArrayList<ContentProviderOperation> ops=new ArrayList<>();
         for(Map.Entry<String,Entry> row:change.entrySet()){
             Entry e=row.getValue();
             ops.add(ContentProviderOperation.newUpdate(Events.CONTENT_URI)
                     .withSelection(FILTER,args(cal,row.getKey(),e.id))
                     .withValue(Events.HAS_ALARM,minutes<0?0:1).withExpectedCount(1).build());
-            if(e.alarms>0)ops.add(ContentProviderOperation.newDelete(Reminders.CONTENT_URI)
-                    .withSelection(Reminders.EVENT_ID+"=? AND "+Reminders.METHOD+"=?",
-                        new String[]{Long.toString(e.id),Integer.toString(Reminders.METHOD_ALERT)}).withExpectedCount(1).build());
+            if(!e.alerts.isEmpty())ops.add(ContentProviderOperation.newDelete(Reminders.CONTENT_URI)
+                    .withSelection(Reminders.EVENT_ID+"=? AND "+Reminders.METHOD+"=? AND "+Reminders.MINUTES+"=?",
+                        new String[]{Long.toString(e.id),Integer.toString(Reminders.METHOD_ALERT),e.alerts.get(0).toString()})
+                    .withExpectedCount(1).build());
             if(minutes>=0)ops.add(ContentProviderOperation.newInsert(Reminders.CONTENT_URI)
                     .withValue(Reminders.EVENT_ID,e.id).withValue(Reminders.METHOD,Reminders.METHOD_ALERT)
                     .withValue(Reminders.MINUTES,minutes).build());
@@ -347,7 +362,7 @@ final class CalendarStore {
             Map<String,Entry> actual=read(cal,term,true);
             for(String key:change.keySet()){
                 Entry e=actual.get(key);
-                if(e==null || e.minutes!=minutes || e.alarms!=(minutes<0?0:1))
+                if(e==null || !e.hasAlert(minutes))
                     throw new IllegalStateException("部分提醒未能核对，请检查系统日历");
             }
         }
@@ -385,6 +400,6 @@ final class CalendarStore {
             if(ops.size()>=100)commit(ops);
         }
         commit(ops);
-        if(!owned(monday).isEmpty())throw new IllegalStateException("仍有日程未移除，请检查课序日历");
+        if(!owned(monday).isEmpty())throw new IllegalStateException("仍有日程未移除，请检查 AHNU-class 日历");
     }
 }

@@ -21,7 +21,7 @@ public final class Schedule {
     /** Detect failed parsing or an apparently filtered refresh of the same term. */
     public boolean needsReplacementConfirmation(Schedule previous){
         if(previous==null) return false;
-        if(rejectedCourses>0) return true;
+        if(rejectedCourses>0||previous.scheduledCount()>0&&scheduledCount()==0) return true;
         if(!monday.equals(previous.monday)) return false;
         Set<String> received=new HashSet<>();
         for(Course c:courses) received.add(c.code);
@@ -39,6 +39,8 @@ public final class Schedule {
         return new ArrayList<>(missing.values());
     }
     String replacementDetails(Schedule previous){
+        if(previous.scheduledCount()>0&&scheduledCount()==0)
+            return "\n\n本次没有可排入日程的课次。请检查网页是否加载完整，替换后原课程提醒将取消。";
         List<Row> lost=missingMeetings(previous);
         if(lost.isEmpty())return "";
         Map<String,Integer> counts=new LinkedHashMap<>();
@@ -71,6 +73,13 @@ public final class Schedule {
         public final String id,title,location,description;
         public final long start,end;
         public final int reminder;
+        Event(String key,String type,Agenda.Item item,boolean includeNote,int minutes){
+            if(!key.startsWith("manual:")||key.length()<=7||item.end<=item.start)
+                throw new IllegalArgumentException("无效的手动日程");
+            id=key;title=type+" · "+item.title;location=item.place;
+            description=includeNote?item.description:"";
+            start=item.start;end=item.end;reminder=minutes;
+        }
         Event(Event base,String room) {
             id=base.id; title=base.title; location=room; description=base.description;
             start=base.start; end=base.end; reminder=base.reminder;

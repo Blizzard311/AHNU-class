@@ -22,6 +22,7 @@ final class PlanEditor {
     private LocalTime start,end;
     private int minutes;
     private final TextView before;
+    private CheckBox calendar;
     private TextView dateButton,from,to;
     private int dp(int n){return Math.round(n*a.getResources().getDisplayMetrics().density);}
     static String lead(int value){
@@ -114,10 +115,17 @@ final class PlanEditor {
         }
         label(bound?"本次上课地点":"地点（选填）");
         room=field("教室或考场",entry==null?"":entry.item.place,100);
-        label("AHNU class提醒");
+        label("AHNU-class 提醒");
         before=button(()->choose(a,minutes,bound,value->{minutes=value;update();}));form.addView(before,-1,-2);
         label("备注（选填）");
         note=field("可记录座位号、携带物品等",entry==null||entry.edit==null?"":entry.edit.note,280);
+        if(!bound){
+            calendar=new CheckBox(a);
+            calendar.setText("保存后添加到手机日历");
+            calendar.setTextColor(ui.ink);
+            form.addView(calendar,-1,-2);
+            label("也可稍后在这项安排的详情里点「添加到日历」。");
+        }
         update();
     }
     void show(){
@@ -153,7 +161,9 @@ final class PlanEditor {
                     bound&&!moved?"":place,memo,fromTime,toTime,minutes));
             d.dismiss();ui.itemChanged(date);
             boolean past=minutes>=0&&fromTime-minutes*60000L<=System.currentTimeMillis();
-            Toast.makeText(a,past?"已保存，提醒时间已过":"已保存到AHNU class",Toast.LENGTH_SHORT).show();
-            if(minutes>=0&&!past)a.checkAlerts(false,!bound);
+            Toast.makeText(a,past?"已保存，提醒时间已过":"已保存到 AHNU-class",Toast.LENGTH_SHORT).show();
+            boolean notify=minutes>=0&&!past;
+            if(calendar!=null&&calendar.isChecked())a.offerSavedCalendar(id,notify);
+            else if(notify)a.checkAlerts(false,!bound);
     }
 }
