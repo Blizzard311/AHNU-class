@@ -24,11 +24,48 @@ bash tests/build_probes.sh
 adb install -r -g app/build/outputs/apk/debug/app-debug.apk
 adb install -r build/probes/probes.apk
 adb shell am instrument -w ahnu.timetable.probes/ahnu.timetable.ManualProbe
+adb shell am instrument -w ahnu.timetable.probes/ahnu.timetable.ManualNoticeProbe
 adb shell am instrument -w ahnu.timetable.probes/ahnu.timetable.CalendarProbe
 adb shell am instrument -w ahnu.timetable.probes/ahnu.timetable.UpdateProbe
 ```
 
-`ManualProbe` 检查四类手动日程和通知类别。`UpdateProbe` 检查 221 条日历记录的变动。若要检查系统时钟，在同一环境下最后运行 `SystemClockProbe`。它会在模拟器的系统时钟中建立一个真实的一次性闹钟，要求预先没有其他闹钟。
+`ManualProbe` 检查四类手动日程和通知类别。`UpdateProbe` 检查 221 条日历记录的变动。
+
+`ManualNoticeProbe` 需要空白本机课表、通知及精确闹钟权限。将应用放到后台，分别为静音、仅振动、仅响铃和响铃并振动创建一条测试考试，等待系统实际投递。检查通知文本、类别、声音和振动选项以及课程类别是否保持不变。完成后自动删除测试事件，手动提醒方式设为响铃并振动。
+
+在 AOSP Android 13 上，可用 `adb shell dumpsys notification` 核对 `mDisableNotificationEffects` 和 `mZenMode`。即使系统返回的通知类别设置正确，全局提示效果关闭时也可能只显示横幅。将提示效果和通知音量调整至正常，再用 `adb logcat -b events -d -s notification_alert` 核对实际振动、响铃标志。测试探针不会改动系统的音量或勿扰模式。
+
+若要检查系统时钟，在同一环境下最后运行 `SystemClockProbe`。模拟器需安装 AOSP 时钟并允许它发送通知，预先没有已开启的其他闹钟。探针会通过「前往时钟」建立一个真实的一次性闹钟，输出目标时间，核对闹钟的归属和时间。
+
+```bash
+adb shell am instrument -w -e soon true ahnu.timetable.probes/ahnu.timetable.SystemClockProbe
+```
+
+带 `-e soon true` 时闹钟将在一到两分钟内触发。探针通过后，可强行停止模拟器上的 `.dev` 测试应用并熄屏。到点查看系统时钟界面，用 `adb shell dumpsys audio` 核对 `USAGE_ALARM` 播放器的 UID 是否属于 `com.android.deskclock`。在时钟里关闭本次测试闹钟。
+
+### 在系统安装器中复测更新
+
+仅在隔离、断网的 Android 13 AOSP 模拟器中运行。下列脚本用同一份当前源码和调试签名，生成模拟的 `0.6.2` 和 `0.6.3`。测试包名以 `.lab` 结尾，与正式包和 `.dev` 分离。探针在自己的进程内模拟 GitHub HTTPS 响应，Android 仍会实际检查并安装新版 APK。
+
+```bash
+bash tests/build_probes.sh --update-lab
+adb install build/probes/update-old.apk
+adb install build/probes/update-lab.apk
+probe=ahnu.timetable.updatelab/ahnu.timetable.UpdateFlowProbe
+adb shell am instrument -w -e phase download "$probe"
+```
+
+首次运行时不要授予该测试包安装权限。探针会点「下载」和「稍后」，验证匿名更新提示、缓存、签名与只读文件访问。接着在模拟器设置中允许测试包安装应用，再执行以下命令。
+
+```bash
+adb shell am instrument -w -e phase install "$probe"
+```
+
+在系统安装器的提示中确认更新，等待系统报告安装成功，点「完成」退出安装器。关闭测试包的安装权限，再验证版本、日程保留及缓存清理。
+
+```bash
+adb shell am instrument -w -e phase verify "$probe"
+```
 
 ## 0.6.0 历史记录
 

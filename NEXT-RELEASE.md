@@ -9,6 +9,12 @@
 3. 发布时勾选「签名及证书校验通过后发布正式版本」。流程创建草稿，上传 `AHNU-class.apk`，核对 GitHub 返回的文件大小和 SHA-256。通过后才公开为最新正式版，再确认应用能识别标签、下载地址和摘要。已公开的同名版本不会被覆盖。
 4. 如果密钥使用其他名字，只需在工作流的签名步骤里调整对应的 `secrets.名称` 引用。密钥库只有一把私钥时可省略别名，密钥密码与库密码相同时可省略密钥密码。Actions 只能在工作流中使用已保存的值，页面无法重新显示明文。
 
+已在本机登录有权限的 GitHub 账号时，也可用以下命令只查看仓库密钥名称。
+
+```bash
+gh secret list --repo Blizzard311/AHNU-class --json name --jq '.[].name'
+```
+
 | 输入 | 建议的仓库 Secret | 常用的已有名称示例 |
 | --- | --- | --- |
 | Base64 编码的原签名文件 | `KEYSTORE_BASE64` | `ANDROID_KEYSTORE_BASE64`、`KEXU_KEYSTORE_BASE64`、`SIGNING_KEY` |
@@ -17,6 +23,20 @@
 | 私钥密码 | `KEY_PASSWORD` | `ANDROID_KEY_PASSWORD`、`KEXU_KEY_PASSWORD`、`SIGNING_KEY_PASSWORD` |
 
 0.5.0、0.5.1、0.6.0 记录的签名证书 SHA-256 为 `775d9470f0e06fc197ea0516764bd5d0d04e7cdb28bd6ccadde62a066ad75810`。签名脚本会拒绝不同证书、不同包名和调试包。证书指纹只能核对身份，不能恢复原私钥。
+
+## 找回旧版签名文件后
+
+在生成旧版 APK 时使用的电脑或此前的下载记录里查找原来的 `.jks`、`.keystore` 或 `.p12`。用 `keytool -list -v -keystore 文件路径` 在本机输入密钥库密码，核对私钥条目的证书指纹。只应使用与上面记录相同的旧签名。请保留离线备份。
+
+如果仓库还没有签名文件，且当前电脑上的 GitHub CLI 已登录仓库管理员账号，可在 Windows PowerShell 中将下面的路径替换为已核对的原文件路径。命令会直接把 Base64 交给本仓库的 Actions 密钥库。请先核对仓库名称和现有密钥，避免覆盖已有配置。
+
+```powershell
+$store = Read-Host "原签名文件的完整路径"
+[Convert]::ToBase64String([IO.File]::ReadAllBytes($store)) | gh secret set KEYSTORE_BASE64 --repo Blizzard311/AHNU-class
+gh secret set KEYSTORE_PASSWORD --repo Blizzard311/AHNU-class
+```
+
+如需单独指定别名或密钥密码，可在仓库的 Actions 密钥设置中添加 `KEY_ALIAS` 和 `KEY_PASSWORD`。无需在聊天里发送任何密钥或密码。
 
 ## 在可信电脑上签名
 
