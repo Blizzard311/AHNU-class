@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Build and test
@@ -37,17 +37,22 @@ jobs:
         env:
           KEYSTORE_BASE64: >-
             ${{ secrets.KEYSTORE_BASE64 || secrets.ANDROID_KEYSTORE_BASE64 || secrets.RELEASE_KEYSTORE_BASE64 ||
-                secrets.KEXU_KEYSTORE_BASE64 || secrets.AHNU_KEYSTORE_BASE64 || secrets.SIGNING_KEY || secrets.ANDROID_KEYSTORE }}
+                secrets.KEXU_KEYSTORE_BASE64 || secrets.AHNU_KEYSTORE_BASE64 || secrets.SIGNING_KEY || secrets.ANDROID_KEYSTORE ||
+                secrets.KEYSTORE_B64 || secrets.ANDROID_KEYSTORE_B64 || secrets.KEYSTORE_FILE_BASE64 || secrets.SIGNING_KEY_BASE64 ||
+                secrets.ANDROID_RELEASE_KEYSTORE_BASE64 || secrets.KEXU_KEYSTORE || secrets.RELEASE_KEYSTORE || secrets.KEYSTORE }}
           KEYSTORE_PASSWORD: >-
             ${{ secrets.KEYSTORE_PASSWORD || secrets.ANDROID_KEYSTORE_PASSWORD || secrets.RELEASE_KEYSTORE_PASSWORD ||
                 secrets.KEXU_KEYSTORE_PASSWORD || secrets.AHNU_KEYSTORE_PASSWORD || secrets.STORE_PASSWORD || secrets.KEY_STORE_PASSWORD ||
-                secrets.ANDROID_STORE_PASSWORD || secrets.SIGNING_STORE_PASSWORD }}
+                secrets.ANDROID_STORE_PASSWORD || secrets.SIGNING_STORE_PASSWORD || secrets.RELEASE_STORE_PASSWORD ||
+                secrets.ANDROID_RELEASE_STORE_PASSWORD || secrets.KEXU_STORE_PASSWORD }}
           KEY_ALIAS: >-
             ${{ secrets.KEY_ALIAS || secrets.ANDROID_KEY_ALIAS || secrets.RELEASE_KEY_ALIAS ||
-                secrets.KEXU_KEY_ALIAS || secrets.AHNU_KEY_ALIAS || secrets.KEYSTORE_ALIAS || secrets.SIGNING_KEY_ALIAS || secrets.ALIAS }}
+                secrets.KEXU_KEY_ALIAS || secrets.AHNU_KEY_ALIAS || secrets.KEYSTORE_ALIAS || secrets.SIGNING_KEY_ALIAS ||
+                secrets.KEYSTORE_KEY_ALIAS || secrets.ANDROID_RELEASE_KEY_ALIAS || secrets.ALIAS }}
           KEY_PASSWORD: >-
             ${{ secrets.KEY_PASSWORD || secrets.ANDROID_KEY_PASSWORD || secrets.RELEASE_KEY_PASSWORD ||
-                secrets.KEXU_KEY_PASSWORD || secrets.AHNU_KEY_PASSWORD || secrets.KEYSTORE_KEY_PASSWORD || secrets.SIGNING_KEY_PASSWORD }}
+                secrets.KEXU_KEY_PASSWORD || secrets.AHNU_KEY_PASSWORD || secrets.KEYSTORE_KEY_PASSWORD || secrets.SIGNING_KEY_PASSWORD ||
+                secrets.ANDROID_RELEASE_KEY_PASSWORD }}
         run: bash tools/sign-release.sh
       - name: Check the published file and make the release available
         if: inputs.publish

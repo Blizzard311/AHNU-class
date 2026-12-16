@@ -7,7 +7,16 @@ input=app/build/outputs/apk/release/app-release-unsigned.apk
 destination=build/release/AHNU-class.apk
 tools="$ANDROID_HOME/build-tools/34.0.0"
 expected=775d9470f0e06fc197ea0516764bd5d0d04e7cdb28bd6ccadde62a066ad75810
-fail() { echo "$1" >&2; exit 1; }
+fail() {
+    # Fixed messages only. Never include passwords, aliases or keystore contents.
+    if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+        printf '::error title=AHNU-class 签名检查::%s\n' "$1"
+    else
+        echo "$1" >&2
+    fi
+    exit 1
+}
+trap 'fail "签名工具执行失败，请检查 Android Build Tools 34.0.0。"' ERR
 
 [[ -s "$input" ]] || fail '请先构建 :app:assembleRelease。'
 [[ -n "${KEYSTORE_PATH:-}" || -n "${KEYSTORE_BASE64:-}" ]] || fail '缺少原签名文件。请在 Actions 配置 KEYSTORE_BASE64，或在本机指定 KEYSTORE_PATH。'
