@@ -267,6 +267,10 @@ public class IntegrationProbeTest {
             answer(DialogInterface.BUTTON_POSITIVE);
             AlertDialog failure=(AlertDialog)ShadowDialog.getLatestDialog();
             assertEquals("切回应用响铃",failure.getButton(DialogInterface.BUTTON_NEUTRAL).getText().toString());
+            // Only the missing Clock handler is under test. Let Android's
+            // unrelated permissions controller behave normally on explicit fallback.
+            shadowOf(app).checkActivities(false);
+            shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS);
             assertFalse(PlannerStore.clockRequestWasSent(a,at));
             assertTrue(PlannerStore.systemClock(a));
             assertFalse(a.ui.wakeRequested());
