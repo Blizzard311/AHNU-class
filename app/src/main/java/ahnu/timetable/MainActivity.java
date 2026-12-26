@@ -291,7 +291,7 @@ public final class MainActivity extends Activity {
     void openNotificationSettings(String channel){
         Alerts.channels(this);
         NotificationManager manager=getSystemService(NotificationManager.class);
-        if(manager.areNotificationsEnabled()){
+        if(manager.areNotificationsEnabled()&&manager.getNotificationChannel(Alerts.active(this,channel))!=null){
             Intent i=new Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
                 .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName())
                 .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID,Alerts.active(this,channel));

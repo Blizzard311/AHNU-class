@@ -303,6 +303,73 @@ public class IntegrationProbeTest {
             assertEquals(1,PlannerStore.read(a).notifications.size());
         }
     }
+    @Test public void requestedManualModeSurvivesSystemChannelOverrideAndReturn()throws Exception{
+        Application app=RuntimeEnvironment.getApplication();
+        try(ActivityController<MainActivity> ctrl=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity a=ctrl.get();flush(a);
+            allowNotifications(a);
+            NotificationManager manager=a.getSystemService(NotificationManager.class);
+            NotificationChannel quiet=new NotificationChannel(Alerts.MANUAL+"_mode_1","user setting",NotificationManager.IMPORTANCE_LOW);
+            quiet.setSound(null,null);quiet.enableVibration(false);
+            manager.createNotificationChannel(quiet);
+            tap(a.ui.panel,"提醒与闹钟");tap(a.ui.panel,"手动提醒方式");select("仅响铃");
+            assertNotNull(find(a.ui.panel,"已选 仅响铃"));
+            assertNotNull(find(a.ui.panel,"系统渠道：静音（低重要性）"));
+            assertEquals(1,Alerts.requestedMode(a,Alerts.MANUAL));
+            assertEquals(3,Alerts.actualMode(a,Alerts.MANUAL));
+            assertEquals(0,Alerts.requestedMode(a,Alerts.LESSON));
+            assertEquals("前往系统设置",((AlertDialog)ShadowDialog.getLatestDialog()).getButton(DialogInterface.BUTTON_POSITIVE).getText().toString());
+            answer(DialogInterface.BUTTON_POSITIVE);
+            Intent settings=shadowOf(a).getNextStartedActivity();
+            assertNotNull(settings);
+            assertEquals(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS,settings.getAction());
+            assertEquals(Alerts.MANUAL+"_mode_1",settings.getStringExtra(android.provider.Settings.EXTRA_CHANNEL_ID));
+            ctrl.pause().resume();flush(a);
+            assertNotNull(find(a.ui.panel,"已选 仅响铃"));
+            assertNotNull(find(a.ui.panel,"系统渠道：静音（低重要性）"));
+            tap(a.ui.panel,"手动提醒方式");
+            AlertDialog choice=(AlertDialog)ShadowDialog.getLatestDialog();
+            assertEquals(1,choice.getListView().getCheckedItemPosition());
+            answer(DialogInterface.BUTTON_POSITIVE);
+            Notification sample=shadowOf(manager).getNotification(Alerts.MANUAL,72);
+            assertNotNull(sample);
+            assertEquals(Alerts.MANUAL+"_mode_1",sample.getChannelId());
+            assertEquals(NotificationManager.IMPORTANCE_LOW,manager.getNotificationChannel(Alerts.MANUAL+"_mode_1").getImportance());
+            assertEquals(3,Alerts.actualMode(a,Alerts.MANUAL)); // never override user/system channel
+        }
+        try(ActivityController<MainActivity> ctrl=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity a=ctrl.get();flush(a);tap(a.ui.panel,"提醒与闹钟");
+            assertEquals(1,Alerts.requestedMode(app,Alerts.MANUAL));
+            assertEquals(0,Alerts.requestedMode(app,Alerts.LESSON));
+            tap(a.ui.panel,"手动提醒方式");
+            assertEquals(1,((AlertDialog)ShadowDialog.getLatestDialog()).getListView().getCheckedItemPosition());
+            answer(DialogInterface.BUTTON_NEGATIVE);
+        }
+    }
+    @Test public void disabledNotificationsSavePreferenceButDoNotFakeTestDelivery()throws Exception{
+        try(ActivityController<MainActivity> ctrl=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity a=ctrl.get();flush(a);
+            NotificationManager manager=a.getSystemService(NotificationManager.class);
+            shadowOf(manager).setNotificationsEnabled(false);
+            tap(a.ui.panel,"提醒与闹钟");tap(a.ui.panel,"手动提醒方式");select("仅振动");
+            assertEquals(2,Alerts.requestedMode(a,Alerts.MANUAL));
+            assertNotNull(find(a.ui.panel,"已选 仅振动"));
+            assertNotNull(find(a.ui.panel,"系统渠道：应用通知未开启"));
+            answer(DialogInterface.BUTTON_POSITIVE);
+            Intent appSettings=shadowOf(a).getNextStartedActivity();
+            assertNotNull(appSettings);
+            assertEquals(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS,appSettings.getAction());
+            ctrl.pause().resume();flush(a);
+            tap(a.ui.panel,"手动提醒方式");
+            assertEquals(2,((AlertDialog)ShadowDialog.getLatestDialog()).getListView().getCheckedItemPosition());
+            answer(DialogInterface.BUTTON_POSITIVE); // send test must explain the block
+            assertEquals("前往系统设置",((AlertDialog)ShadowDialog.getLatestDialog()).getButton(DialogInterface.BUTTON_POSITIVE).getText().toString());
+            assertNull(shadowOf(manager).getNotification(Alerts.MANUAL,72));
+            answer(DialogInterface.BUTTON_NEGATIVE);
+            assertEquals(0,Alerts.requestedMode(a,Alerts.LESSON));
+            assertEquals(2,Alerts.requestedMode(a,Alerts.MANUAL));
+        }
+    }
     @Test public void existingAutomaticWakesArePreserved()throws Exception{
         Application app=RuntimeEnvironment.getApplication();
         app.getSharedPreferences("local_planner",0).edit().putString("morning","45").commit();

@@ -54,7 +54,7 @@ jobs:
           assert counts['tests']>0 and not counts['failures'] and not counts['errors']
           PY
       - name: Seal unsigned APK and installed official build tools for local signing
-        if: github.event_name == 'push' && github.event.head_commit.message == 'Seal unsigned AHNU-class 0.6.4 and Android build-tools for local signing 20261226'
+        if: github.event_name == 'push' && github.event.head_commit.message == 'Seal unsigned AHNU-class 0.6.5 notification mode fix and Android build-tools 20261226'
         shell: bash
         run: |
           set -euo pipefail
@@ -64,7 +64,7 @@ jobs:
           test -s "$apk"
           "$tools/zipalign" -c 4 "$apk"
           "$tools/aapt" dump badging "$apk" |
-            grep -E "^package: name='io.github.blizzard311.kexu.mobile' versionCode='12' versionName='0.6.4'"
+            grep -E "^package: name='io.github.blizzard311.kexu.mobile' versionCode='13' versionName='0.6.5'"
           test -s "$tools/lib/apksigner.jar"
           test -x "$tools/zipalign"
           test -x "$tools/aapt"
@@ -86,42 +86,42 @@ jobs:
           PY
           cat > "$RUNNER_TEMP/ahnu-delivery-public.pem" <<'CERTIFICATE'
           -----BEGIN CERTIFICATE-----
-          MIIEITCCAomgAwIBAgIUJQ6DS81cPnYHfQB6Q6cRd7TTtxUwDQYJKoZIhvcNAQEL
+          MIIEITCCAomgAwIBAgIUXDPnV+xdv87L+Al+H3oOdXPXjqowDQYJKoZIhvcNAQEL
           BQAwIDEeMBwGA1UEAwwVQUhOVS1wcml2YXRlLXRyYW5zZmVyMB4XDTI2MTIyNjEy
-          MjQwNFoXDTI2MTIyNzEyMjQwNFowIDEeMBwGA1UEAwwVQUhOVS1wcml2YXRlLXRy
-          YW5zZmVyMIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEArilx9+G8NT4+
-          YRkuNCNKsbDpyI49JTWnCuQM8EqwxCn0xFcclUzJ/A5+N0tc/1kifNuitvrxMZ+p
-          8/6d5FBw3i0I9k3TW4lDlt2eOUJXQdnXNZTrywwuW4g8uJLI61ppbw6Q78OZB0uo
-          f/XiT19vRkmGiKcgbBZo3T8/8XcaMFfwcfchtAE03APUC4guowF33YEe340EsM8q
-          /mRVeAZrFNTXywIPKoJ0XLi4LJ725XCrL+BA1LnJ4GsQMa29iy8Pr2GEN2ZjHnoS
-          DNfPrQ2oEutofOyBZJWAX9Dn92YhUuRTxRoQPyiL42tCC6g8oLIJ7p8IFAwtF2ap
-          OT5Z9eeGvu7iC8fUEjurI+sivZsRx6DbbJ6QmuhjRCiHHUYXLh2lI9GxbTx8WutA
-          l8ocvmKdYbhMVhJ+tluR2ll2M1m+EuHTeY+4DqU8JkOA+a5LcegImvFdVumw5dFi
-          ExAPOKWiqeoGCUTrsOtKSDImN+46KW2E+GG9l+Rpnf0MiTR2k4ZBAgMBAAGjUzBR
-          MB0GA1UdDgQWBBQSyDH/3wYRnCstbspmxabYTtZYoTAfBgNVHSMEGDAWgBQSyDH/
-          3wYRnCstbspmxabYTtZYoTAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCwUA
-          A4IBgQB5o5wlVccZvRLK72FWyaq6lWoionBI3NzZekvPDZlx8z+e6GBzqNZLVG9T
-          xEyQsDv76CF/QxfZngRGtIr30dabwyofllhh1Br8zpH78Yc6lvbmjXjHAa0ObxxP
-          uJpU9zPmEvDuo+160EExX8OAbq/PhBm6YPxBgQS9ZeEW0zOgUAYaxtaASth4I7Nv
-          YstJcBKI+4LfR7aHZgtdrsHyGt9jrYHg2kuxiyELzHooZi152vN79vk/mEI+Xia5
-          NKRB8huJ6YBv2cIw0bvT406UbCCF7D6SGSDJRt0hYXq6nWZ6DrDa384dFUdpZUVL
-          jCDZnsfCk4kb6360Ryw8exdt4Lw026yWO/6jjZtmMSvGgKenhsvbmrH5Bemqlbw8
-          7SfmhsfKoaWSKqlg6P1hOnN2i11vQJcNyvjKxwM43YFOkYpQ4AkcVpDvg6lZy5FR
-          gTlfnS86OvVJV97GjV7lY9I/HwzK/y9MuMpaAz5JJxi6umNAnQBsdKQjrQS9Y0rx
-          NngCAWo=
+          NTU0M1oXDTI2MTIyNzEyNTU0M1owIDEeMBwGA1UEAwwVQUhOVS1wcml2YXRlLXRy
+          YW5zZmVyMIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAslilBsFaqF1g
+          /aG7SCS3Y57eTJojuB8V/SnXsyN796g48TDJgX8zMgfOBIQy9+9XxWVG2LC1FRyl
+          IZUXKV6sJatvSXV7um72TUyY3smL+2pFvW8YhrieW2sV6pv42P7vP/BESA18ZTD0
+          dRePVmlaoUR5kCOU/DjToDCxB4t05MtM5ds4thU+Uf6ErhK4YF/DFAdtwautONg1
+          02Hne3l0pWteq+fzHWT5IOsZUBHh4kvFkf5Df6u/T7e2VPQoqdv4LtBH1SaC46su
+          xpZCWqNNUmfUleLE9ZESTzjTxrwzSlgqyZAkUEVkbNlhTXtIuyWglSG2dgnfTTOe
+          /9Pe3iTlz5Nwcr9mbWsi3FRhxeaEaEcdporolNKXOHOEWeNz8Z57DKusXT1aDhJM
+          8xNHcm8We467lZKz+H1uixwlwGIaSooz0+4kp/p7qdxa7ggNGk47tGmhz7c/2bfI
+          JlZDkAvlYSsmhSCYIfErjlUYzTUm7Fej4bd+4VUh1rrp5BxY2opXAgMBAAGjUzBR
+          MB0GA1UdDgQWBBRSQojGvwo1+FodEms7Z0epbivpuDAfBgNVHSMEGDAWgBRSQojG
+          vwo1+FodEms7Z0epbivpuDAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCwUA
+          A4IBgQCA6QALGnw7ZHUUZmJv+DolrP/ElvP2IZ3F8JhiXphzUhwlche59CerHsNZ
+          LtwRexaSg00bRug7g2FnEfReNN+ET2YU3igavkHR+oCpBPxXGB3Dnvze47q89EJ+
+          V6UHI+JjPlrlzIcRMmM8pdIxIA/YoNAGW8bMtaKlDJ+bmgb4YoenJHa3XHsyZC8J
+          uEFYRmNVVRJf+2a+GlYYpMzRnxg53KaSGIOuiNUpRcitdvSF80tt8afPmakUX0wa
+          ZrZNqugSdiLiqL6Rcrwd1kEhnEVIJg4HVuD7acEza6ZTYdscnFj1y3tc0yb8e1Vr
+          M9Gi0FSHdHpzqsp2YmxrwfChMeUQh8g3gsyvWPanWVRLGLjDHjBPrg2ZXCIZU1Su
+          AHxu6hg2XDo0QaMHvrmjCPX6QnD72oVS8ACRTN+MwOV9NFU35egFc+vcpgdwCDK6
+          X0OkH5rlNGO3N9zWgL3Ch4U+1LXUDkd9PtB+Jwf/jvzc80YvKj7toqk1LrVDcCCa
+          6LhGwfs=
           -----END CERTIFICATE-----
           CERTIFICATE
           openssl cms -encrypt -binary -aes-256-gcm -in "$AHNU_PAYLOAD" -outform DER \
-            -out "$RUNNER_TEMP/ahnu-unsigned-delivery/ahnu-unsigned-0.6.4.zip.p7m" \
+            -out "$RUNNER_TEMP/ahnu-unsigned-delivery/ahnu-unsigned-0.6.5.zip.p7m" \
             -recip "$RUNNER_TEMP/ahnu-delivery-public.pem" \
             -keyopt rsa_padding_mode:oaep -keyopt rsa_oaep_md:sha256
-          sha256sum "$RUNNER_TEMP/ahnu-unsigned-delivery/ahnu-unsigned-0.6.4.zip.p7m"
+          sha256sum "$RUNNER_TEMP/ahnu-unsigned-delivery/ahnu-unsigned-0.6.5.zip.p7m"
       - name: Upload encrypted bytes only
-        if: github.event_name == 'push' && github.event.head_commit.message == 'Seal unsigned AHNU-class 0.6.4 and Android build-tools for local signing 20261226'
+        if: github.event_name == 'push' && github.event.head_commit.message == 'Seal unsigned AHNU-class 0.6.5 notification mode fix and Android build-tools 20261226'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: AHNU-class-0.6.4-local-signing-encrypted
-          path: ${{ runner.temp }}/ahnu-unsigned-delivery/ahnu-unsigned-0.6.4.zip.p7m
+          name: AHNU-class-0.6.5-local-signing-encrypted
+          path: ${{ runner.temp }}/ahnu-unsigned-delivery/ahnu-unsigned-0.6.5.zip.p7m
           retention-days: 1
           if-no-files-found: error
           compression-level: 0

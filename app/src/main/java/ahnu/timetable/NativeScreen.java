@@ -1252,18 +1252,33 @@ final class NativeScreen {
         LocalDate day=Agenda.day(at);LocalDate today=LocalDate.now(Schedule.CHINA);
         return (day.equals(today)?"今天":day.equals(today.plusDays(1))?"明天":md(day))+" "+Agenda.clock(at);
     }
+    private void reminderSettingsNotice(String channel,boolean saved){
+        Alerts.ModeStatus status=Alerts.modeStatus(a,channel);
+        new AlertDialog.Builder(a).setTitle(saved?"设置已保存，需调整系统通知":"需要核对系统通知")
+            .setMessage(status.detail()+"\n\n系统控制该通知类别的声音、振动和重要性。请前往系统设置核对；返回后会刷新。实际响铃还受通知权限、手机音量和勿扰模式影响。")
+            .setPositiveButton("前往系统设置",(d,w)->a.openNotificationSettings(channel))
+            .setNegativeButton("稍后",null).show();
+    }
+    private void testReminderMode(String channel){
+        Alerts.ModeStatus status=Alerts.modeStatus(a,channel);
+        if(!status.canNotify()){reminderSettingsNotice(channel,false);return;}
+        try{
+            Alerts.test(a,channel);
+            say("测试通知已发送。"+status.systemState()+"；实际声音和振动仍受手机设置影响。");
+        }catch(SecurityException|IllegalArgumentException e){reminderSettingsNotice(channel,false);}
+    }
     private void reminderMode(String channel){
         String title=channel.equals(Alerts.MANUAL)?"手动提醒方式":"课程提醒方式";
         new AlertDialog.Builder(a).setTitle(title)
-            .setSingleChoiceItems(Alerts.MODES,Alerts.actualMode(a,channel),(d,index)->{
-                Alerts.setMode(a,channel,index);d.dismiss();redraw();
-                if(!Alerts.enabled(a,channel))a.checkAlerts(false,channel.equals(Alerts.MANUAL));
+            .setSingleChoiceItems(Alerts.MODES,Alerts.requestedMode(a,channel),(d,index)->{
+                boolean saved=Alerts.setMode(a,channel,index);
+                d.dismiss();redraw();
+                if(!saved){say("设置保存未完成，请重试");return;}
+                Alerts.ModeStatus status=Alerts.modeStatus(a,channel);
+                if(status.needsSettings())reminderSettingsNotice(channel,true);
+                else say("已保存："+status.choice()+(status.doNotDisturb&&index!=3?"；当前勿扰可能影响响铃或振动":""));
             })
-            .setPositiveButton("发送测试",(d,w)->{
-                if(!Alerts.enabled(a,channel)){a.checkAlerts(false,channel.equals(Alerts.MANUAL));return;}
-                try{Alerts.test(a,channel);}
-                catch(SecurityException|IllegalArgumentException e){say("请检查系统通知权限与通知类别");}
-            })
+            .setPositiveButton("发送测试",(d,w)->testReminderMode(channel))
             .setNeutralButton("系统设置",(d,w)->a.openNotificationSettings(channel))
             .setNegativeButton("取消",null).show();
     }
@@ -1291,11 +1306,12 @@ final class NativeScreen {
             ()->PlanEditor.choose(a,preferences.before,false,m->{
                 PlannerStore.before(a,m);redraw();if(m>=0)a.checkAlerts(false);
             }));
-        option(course,"手动提醒方式",manualEnabled?Alerts.MODES[Alerts.actualMode(a,Alerts.MANUAL)]:"通知未开启",
-            ink,()->reminderMode(Alerts.MANUAL));
-        option(course,"课程提醒方式",lessonEnabled?Alerts.MODES[Alerts.actualMode(a,Alerts.LESSON)]:"通知未开启",
-            ink,()->reminderMode(Alerts.LESSON));
-        hint("手动提醒包括补课、考试和其他提醒。点提醒方式可发送测试通知。实际声音和振动还受系统通知类别、音量和勿扰模式控制。");
+        Alerts.ModeStatus manualMode=Alerts.modeStatus(a,Alerts.MANUAL),lessonMode=Alerts.modeStatus(a,Alerts.LESSON);
+        lineItem(course,"手动提醒方式",manualMode.systemState(),"已选 "+manualMode.choice(),
+            manualMode.needsSettings()?clay:sage,manualMode.needsSettings()?apricot:leaf,()->reminderMode(Alerts.MANUAL));
+        lineItem(course,"课程提醒方式",lessonMode.systemState(),"已选 "+lessonMode.choice(),
+            lessonMode.needsSettings()?clay:sage,lessonMode.needsSettings()?apricot:leaf,()->reminderMode(Alerts.LESSON));
+        hint("手动提醒包括补课、考试和其他提醒。「已选」是保存的偏好；系统渠道状态可能不同，点提醒方式可进入对应系统设置或发送测试。真实声音和振动还受手机音量和勿扰模式影响。");
         boolean system=PlannerStore.systemClock(a);
         title("起床闹钟",system?"打开时钟":WakeService.ringing?"关闭闹钟":"试听 5 秒",()->{
             if(system){SystemAlarm.open(a);return;}

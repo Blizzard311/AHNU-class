@@ -20,9 +20,17 @@ public final class Alerts extends BroadcastReceiver {
         return Build.VERSION.SDK_INT<31||c.getSystemService(AlarmManager.class).canScheduleExactAlarms();
     }
     private static SharedPreferences modes(Context c){return c.getSharedPreferences("notification_modes",Context.MODE_PRIVATE);}
+    private static int savedMode(Context c,String kind){
+        int mode=modes(c).getInt(kind,-1);
+        return mode>=0&&mode<MODES.length?mode:-1;
+    }
+    static int requestedMode(Context c,String kind){
+        int mode=savedMode(c,kind);
+        return mode<0?0:mode;
+    }
     static String active(Context c,String kind){
         if(WAKE.equals(kind))return kind;
-        int mode=modes(c).getInt(kind,-1);
+        int mode=savedMode(c,kind);
         return mode<0?kind:kind+"_mode_"+mode;
     }
     // Android keeps the user's sound, vibration and importance choices for each
@@ -30,7 +38,7 @@ public final class Alerts extends BroadcastReceiver {
     private static void reminderChannel(Context c,NotificationManager n,String kind,String label){
         String id=active(c,kind);
         if(n.getNotificationChannel(id)!=null)return;
-        int mode=modes(c).getInt(kind,-1);
+        int mode=savedMode(c,kind);
         boolean sound=mode<=1,vibrate=mode<=0||mode==2;
         NotificationChannel channel=new NotificationChannel(id,mode<0?label:label+" · "+MODES[mode],
             mode==3?NotificationManager.IMPORTANCE_LOW:NotificationManager.IMPORTANCE_HIGH);
@@ -39,7 +47,10 @@ public final class Alerts extends BroadcastReceiver {
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
         if(vibrate)channel.setVibrationPattern(new long[]{0,300,150,350});
         channel.enableVibration(vibrate);
-        n.createNotificationChannel(channel);
+        try{n.createNotificationChannel(channel);}catch(SecurityException|IllegalArgumentException unavailable){
+            // The preference is still saved. A missing channel will be shown as
+            // unavailable rather than claiming that it was successfully configured.
+        }
     }
     static void channels(Context c){
         NotificationManager n=c.getSystemService(NotificationManager.class);
@@ -54,19 +65,56 @@ public final class Alerts extends BroadcastReceiver {
     static boolean enabled(Context c,String channel){
         NotificationManager n=c.getSystemService(NotificationManager.class);
         NotificationChannel ch=n.getNotificationChannel(active(c,channel));
-        return n.areNotificationsEnabled()&&(ch==null||ch.getImportance()!=NotificationManager.IMPORTANCE_NONE);
+        return n.areNotificationsEnabled()&&ch!=null&&ch.getImportance()!=NotificationManager.IMPORTANCE_NONE;
     }
-    static void setMode(Context c,String kind,int mode){
-        if(!(MANUAL.equals(kind)||LESSON.equals(kind))||mode<0||mode>=MODES.length)return;
-        modes(c).edit().putInt(kind,mode).apply();
+    static boolean setMode(Context c,String kind,int mode){
+        if(!(MANUAL.equals(kind)||LESSON.equals(kind))||mode<0||mode>=MODES.length)return false;
+        // Persist the preference before the UI reports it saved; the OS retains
+        // authority over the sound, vibration and importance of existing channels.
+        if(!modes(c).edit().putInt(kind,mode).commit())return false;
         channels(c);
         refresh(c);
+        return true;
     }
-    static int actualMode(Context c,String kind){
-        NotificationChannel ch=c.getSystemService(NotificationManager.class).getNotificationChannel(active(c,kind));
-        if(ch==null)return 0;
+    private static int actualMode(NotificationChannel ch){
+        if(ch==null)return -1;
         if(ch.getImportance()<NotificationManager.IMPORTANCE_DEFAULT)return 3;
         return (ch.getSound()==null?2:0)+(ch.shouldVibrate()?0:1);
+    }
+    static int actualMode(Context c,String kind){
+        return actualMode(c.getSystemService(NotificationManager.class).getNotificationChannel(active(c,kind)));
+    }
+    /** A selected mode is local preference; the effective channel belongs to Android. */
+    static final class ModeStatus {
+        final int requested,actual,importance;
+        final boolean notificationsEnabled,channelPresent,doNotDisturb;
+        ModeStatus(int request,NotificationChannel ch,boolean enabled,boolean dnd){
+            requested=request;
+            actual=actualMode(ch);
+            importance=ch==null?NotificationManager.IMPORTANCE_NONE:ch.getImportance();
+            notificationsEnabled=enabled;
+            channelPresent=ch!=null;
+            doNotDisturb=dnd;
+        }
+        boolean canNotify(){return notificationsEnabled&&channelPresent&&importance!=NotificationManager.IMPORTANCE_NONE;}
+        boolean needsSettings(){return !canNotify()||requested!=actual;}
+        String choice(){return MODES[requested];}
+        String systemState(){
+            String state=!notificationsEnabled?"应用通知未开启":!channelPresent?"通知类别尚未就绪":
+                importance==NotificationManager.IMPORTANCE_NONE?"通知类别已关闭":
+                MODES[actual]+(importance<NotificationManager.IMPORTANCE_DEFAULT?"（低重要性）":"");
+            return "系统渠道："+state+(doNotDisturb&&requested!=3?" · 勿扰可能限制":"");
+        }
+        String detail(){return "已选："+choice()+"\n"+systemState();}
+    }
+    static ModeStatus modeStatus(Context c,String kind){
+        NotificationManager n=c.getSystemService(NotificationManager.class);
+        int filter=NotificationManager.INTERRUPTION_FILTER_UNKNOWN;
+        try{filter=n.getCurrentInterruptionFilter();}catch(RuntimeException ignored){}
+        boolean dnd=filter==NotificationManager.INTERRUPTION_FILTER_PRIORITY||
+            filter==NotificationManager.INTERRUPTION_FILTER_NONE||filter==NotificationManager.INTERRUPTION_FILTER_ALARMS;
+        return new ModeStatus(requestedMode(c,kind),n.getNotificationChannel(active(c,kind)),
+            n.areNotificationsEnabled(),dnd);
     }
     static void test(Context c,String kind){
         channels(c);

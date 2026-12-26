@@ -65,12 +65,44 @@ public class ReminderDeliveryTest {
         assertTrue(manager.getNotificationChannel(Alerts.MANUAL).shouldVibrate());
         assertNull(manager.getNotificationChannel(Alerts.WAKE).getSound());
         for(int i=0;i<Alerts.MODES.length;i++){
-            Alerts.setMode(app,Alerts.MANUAL,i);
+            assertTrue(Alerts.setMode(app,Alerts.MANUAL,i));
+            assertEquals(i,Alerts.requestedMode(app,Alerts.MANUAL));
+            assertEquals(i,Alerts.modeStatus(app,Alerts.MANUAL).actual);
+            assertFalse(Alerts.modeStatus(app,Alerts.MANUAL).needsSettings());
             assertEquals(i,Alerts.actualMode(app,Alerts.MANUAL));
             assertEquals(0,Alerts.actualMode(app,Alerts.LESSON));
             Alerts.test(app,Alerts.MANUAL);
             assertEquals(Alerts.active(app,Alerts.MANUAL),shadowOf(manager).getNotification(Alerts.MANUAL,72).getChannelId());
         }
+        IntegrationProbeTest.drainWorker(Alerts.class,null);
+    }
+    @Test public void requestedChannelModeRepresentsSystemRestrictionsWithoutOverwriting()throws Exception{
+        NotificationChannel soundMissing=new NotificationChannel(Alerts.MANUAL+"_mode_0","restricted",NotificationManager.IMPORTANCE_HIGH);
+        soundMissing.setSound(null,null);soundMissing.enableVibration(true);
+        manager.createNotificationChannel(soundMissing);
+        assertTrue(Alerts.setMode(app,Alerts.MANUAL,0));
+        Alerts.ModeStatus noSound=Alerts.modeStatus(app,Alerts.MANUAL);
+        assertEquals(0,noSound.requested);
+        assertEquals(2,noSound.actual);
+        assertTrue(noSound.needsSettings());
+        assertNull(manager.getNotificationChannel(Alerts.MANUAL+"_mode_0").getSound());
+        NotificationChannel disabled=new NotificationChannel(Alerts.MANUAL+"_mode_1","disabled",NotificationManager.IMPORTANCE_NONE);
+        manager.createNotificationChannel(disabled);
+        assertTrue(Alerts.setMode(app,Alerts.MANUAL,1));
+        Alerts.ModeStatus blocked=Alerts.modeStatus(app,Alerts.MANUAL);
+        assertEquals(1,blocked.requested);assertFalse(blocked.canNotify());assertTrue(blocked.needsSettings());
+        assertEquals(NotificationManager.IMPORTANCE_NONE,manager.getNotificationChannel(Alerts.MANUAL+"_mode_1").getImportance());
+        NotificationChannel vibrationMissing=new NotificationChannel(Alerts.MANUAL+"_mode_2","no vibration",NotificationManager.IMPORTANCE_HIGH);
+        vibrationMissing.setSound(null,null);vibrationMissing.enableVibration(false);
+        manager.createNotificationChannel(vibrationMissing);
+        assertTrue(Alerts.setMode(app,Alerts.MANUAL,2));
+        Alerts.ModeStatus noVibration=Alerts.modeStatus(app,Alerts.MANUAL);
+        assertEquals(2,noVibration.requested);assertEquals(3,noVibration.actual);assertTrue(noVibration.needsSettings());
+        assertEquals(0,Alerts.requestedMode(app,Alerts.LESSON));
+        assertEquals(0,Alerts.actualMode(app,Alerts.LESSON));
+        shadowOf(manager).setNotificationPolicyAccessGranted(true);
+        manager.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_NONE);
+        assertTrue(Alerts.modeStatus(app,Alerts.MANUAL).doNotDisturb);
         IntegrationProbeTest.drainWorker(Alerts.class,null);
     }
     @Test public void choosingSystemClockCancelsOnlyAppWakeups()throws Exception{
