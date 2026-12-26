@@ -23,9 +23,15 @@ final class SystemAlarm {
         try{c.startActivity(new Intent(AlarmClock.ACTION_SHOW_ALARMS));}
         catch(ActivityNotFoundException|SecurityException e){say(c,"请打开手机自带的「时钟」查看闹钟");}
     }
+    private static String localWhen(long at,ZoneId zone){
+        return Instant.ofEpochMilli(at).atZone(zone).format(DateTimeFormatter.ofPattern("M 月 d 日 HH:mm",Locale.CHINA));
+    }
+    static String actionCaption(long at,long now,ZoneId zone,String directLabel){
+        return (Planner.nextClockOccurrence(at,now,zone)?directLabel:"打开时钟手动核对")+" · "+localWhen(at,zone);
+    }
     static void confirm(MainActivity a,long at,String label){
         ZoneId zone=ZoneId.systemDefault();
-        String when=Instant.ofEpochMilli(at).atZone(zone).format(DateTimeFormatter.ofPattern("M 月 d 日 HH:mm",Locale.CHINA));
+        String when=localWhen(at,zone);
         if(!Planner.nextClockOccurrence(at,System.currentTimeMillis(),zone)){
             new AlertDialog.Builder(a).setTitle("请核对闹钟日期")
                 .setMessage("目标为手机当地时间 "+when+"。系统时钟只能接收时分，现在设置可能响错日期。请稍后再试，或自行选择日期。")

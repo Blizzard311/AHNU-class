@@ -133,7 +133,12 @@ public class IntegrationProbeTest {
             // A first read with no metadata must also require confirmation.
             a.ui.receive("collected",MainActivity.json("text",COURSES),null);
             DatePickerDialog date=(DatePickerDialog)ShadowDialog.getLatestDialog();
-            date.getDatePicker().updateDate(2026,8,7);
+            date.getDatePicker().updateDate(2026,8,8); // Tuesday
+            answer(DialogInterface.BUTTON_POSITIVE);
+            assertTrue(date.isShowing());
+            assertEquals(saved,a.getSharedPreferences("local_course",0).getString("copy",""));
+            assertEquals(alarm,PlannerStore.read(a).notifications.get(0).at);
+            date.getDatePicker().updateDate(2026,8,7); // correct Monday in the same picker
             answer(DialogInterface.BUTTON_POSITIVE);
             flush(a);
             assertEquals(correct,a.ui.data.monday);

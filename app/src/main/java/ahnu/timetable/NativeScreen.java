@@ -197,18 +197,27 @@ final class NativeScreen {
                     int ticket=a.importReadId();
                     if(review){
                         // Require an explicit first Monday before replacing the local term or alarms.
-                        DatePickerDialog dialog=new DatePickerDialog(a,(v,y,m,d)->{
-                            LocalDate chosen=LocalDate.of(y,m+1,d);
-                            if(!ImportDate.valid(chosen)){
-                                a.cancelImportRead(ticket);say("请选择 2000 至 2100 年间第一教学周的周一");return;
-                            }
-                            parseCollected(o,chosen,ticket);
-                        },date.getYear(),date.getMonthValue()-1,date.getDayOfMonth());
+                        DatePickerDialog dialog=new DatePickerDialog(a,null,date.getYear(),date.getMonthValue()-1,date.getDayOfMonth());
                         dialog.setTitle("核对第一教学周的周一");
                         dialog.setMessage("网页首周日期缺失或有冲突。请对照本学期校历选择周一，确认后才读取课表。取消保留原课表和提醒。");
                         dialog.setButton(DialogInterface.BUTTON_NEGATIVE,"取消",(d,w)->a.cancelImportRead(ticket));
                         dialog.setOnCancelListener(d->a.cancelImportRead(ticket));
                         dialog.show();
+                        // A mistaken weekday must not force the student to re-read the webpage.
+                        dialog.getButton(DialogInterface.BUTTON_POSITIVE).setText("确认周一");
+                        dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener(v->{
+                            DatePicker picker=dialog.getDatePicker();
+                            picker.clearFocus();
+                            LocalDate chosen=LocalDate.of(picker.getYear(),picker.getMonth()+1,picker.getDayOfMonth());
+                            if(!ImportDate.valid(chosen)){
+                                say("请选择 2000 至 2100 年间第一教学周的周一");return;
+                            }
+                            dialog.dismiss();
+                            if(!a.isImportReadCurrent(ticket)){
+                                say("教务页面已变化，请重新读取课表");return;
+                            }
+                            parseCollected(o,chosen,ticket);
+                        });
                     }else parseCollected(o,date,ticket);
                 }
                 break;
@@ -1067,16 +1076,19 @@ final class NativeScreen {
     private void reminders(){
         int[] mins={-1,5,10,15,20,30,60};String[] items=new String[mins.length];int chosen=-1;
         for(int j=0;j<mins.length;j++){items[j]=alert(mins[j]);if(minutes==mins[j])chosen=j;}
-        new AlertDialog.Builder(a).setTitle(stage==1?"新增课次与 ICS 的提醒":"日历提醒").setSingleChoiceItems(items,chosen,(d,i)->{
-            minutes=mins[i];save();redraw();d.dismiss();
-            if(stage==2&&a.calendarAccess()){busy=true;a.reviewAlerts(monday,minutes);}
+        new AlertDialog.Builder(a).setTitle("新增课次与 ICS 的提醒").setSingleChoiceItems(items,chosen,(d,i)->{
+            minutes=mins[i];save();d.dismiss();redraw();
+            if(stage==2)say("已保存默认提醒，已写入的日历课次不变");
         }).setNegativeButton("取消",null).show();
     }
     boolean canPrompt(){return !restoring&&!busy&&(stage==0||stage==2);}
     void updateReady(){if(stage==2)redraw();}
     private void settings(){
         title("日历",null,null);LinearLayout dates=surface();
-        option(dates,"日历提醒",alert(minutes),ink,this::reminders);
+        option(dates,"新导入与 ICS 提醒",alert(minutes),ink,this::reminders);
+        option(dates,"同步已写入课次提醒",alert(minutes),ink,()->{
+            busy=true;a.reviewAlerts(monday,minutes);
+        });
         option(dates,"查看已写入的课次",a.calendarAccess()?"":"需要日历权限",ink,()->{
             busy=true;a.action(json("action","viewCalendar"));
         });
@@ -1210,8 +1222,7 @@ final class NativeScreen {
             .setPositiveButton(manual?"编辑":"换教室与提醒",(d,w)->edit(e));
         long at=e.reminder()>System.currentTimeMillis()?e.reminder():item.start;
         if(at>System.currentTimeMillis()){
-            TextView set=button("另设系统闹钟 · "+stamp(at),14,accent,soft,
-                ()->SystemAlarm.confirm(a,at,e.type+" · "+item.title));
+            TextView set=systemClockAction(at,"另设系统闹钟",e.type+" · "+item.title);
             dialog.setView(set);
         }
         if(e.edit!=null)dialog.setNegativeButton(manual?"删除":"恢复原课次",(d,w)->new AlertDialog.Builder(a)
@@ -1311,12 +1322,11 @@ final class NativeScreen {
             lineItem(wakes,am?"早起闹钟":"午休闹钟",next,wakeLabel(mode),am?accent:clay,am?soft:apricot,()->wakePicker(am,mode));
             if(system&&target!=null){
                 Planner.Signal s=target;
-                wakes.addView(button("在系统时钟设置 · "+stamp(s.at),14,accent,soft,
-                    ()->SystemAlarm.confirm(a,s.at,s.label()+" · "+s.entry.item.title)),-1,-2);
+                wakes.addView(systemClockAction(s.at,"在系统时钟设置",s.label()+" · "+s.entry.item.title),-1,-2);
             }
         }
         hint(!chosen?"首次开启请选择系统时钟或应用自动响铃。系统时钟需逐次确认，应用响铃会随课表自动调整。":
-            system?"当前应用不播放闹钟。请点「在系统时钟设置」逐次确认，关闭或改期也需在手机时钟操作。":
+            system?"当前应用不播放闹钟。系统接口只能设置下一次时分匹配的闹钟；其他日期请在支持日期设置的时钟中自行核对，或等日期临近再操作。关闭或改期也需在手机时钟操作。":
             "有课时由应用自动响铃，补课和考试也算。固定时间晚于首堂课时跳过。响铃最多 3 分钟，点通知关闭。");
         List<Planner.Signal> upcoming=new ArrayList<>();
         for(Planner.Signal s:plan.notifications)if(s.at>now)upcoming.add(s);
@@ -1339,6 +1349,12 @@ final class NativeScreen {
         }
         manualList();
         hint("AHNU-class 使用北京时间。若已在手机日历设置提醒，可以只保留一处，避免重复通知。");
+    }
+    private TextView systemClockAction(long at,String directLabel,String alarmLabel){
+        long now=System.currentTimeMillis();ZoneId zone=ZoneId.systemDefault();
+        boolean direct=Planner.nextClockOccurrence(at,now,zone);
+        return button(SystemAlarm.actionCaption(at,now,zone,directLabel),14,accent,soft,
+            ()->{if(direct)SystemAlarm.confirm(a,at,alarmLabel);else SystemAlarm.open(a);});
     }
     private String wakeLabel(String s){return s.equals("off")?"关闭":s.contains(":")?"固定 "+s:PlanEditor.lead(Integer.parseInt(s));}
     private void chooseClock(Runnable afterChoice){

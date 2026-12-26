@@ -605,16 +605,20 @@ public final class MainActivity extends Activity {
         });
     }
     void reviewAlerts(LocalDate monday,int minutes){
+        access(()->inspectAlerts(monday,minutes),()->send("error",json("message",
+            "未授予日历读写权限。默认提醒已保留，已有课次没有变化。")));
+    }
+    private void inspectAlerts(LocalDate monday,int minutes){
         task("正在核对日历提醒…",()->{
             Map<String,CalendarStore.Entry> pending=store.alertChanges(monday,minutes,System.currentTimeMillis());
-            if(pending.isEmpty()){send("info",json("message","已保存默认设置，无需调整已有课次"));return;}
+            if(pending.isEmpty()){send("info",json("message","本学期已有课次的提醒无需调整"));return;}
             runOnUiThread(()->{
                 if(isFinishing()||isDestroyed())return;
                 String label=minutes<0?"关闭提醒":"提前 "+minutes+" 分钟提醒";
                 new AlertDialog.Builder(this).setTitle("同步到已有课程？")
-                    .setMessage("默认设置已保存。本学期有 "+pending.size()+" 次未开始的课可改为"+label+
-                        "。\n\n只更新「"+CalendarStore.LABEL+"」中的课程，保留多个提醒和手动日程。")
-                    .setNegativeButton("仅用于新导入",(d,w)->cancel()).setOnCancelListener(d->cancel())
+                    .setMessage("本学期有 "+pending.size()+" 次未开始的课可改为"+label+
+                        "。\n\n只更新「"+CalendarStore.LABEL+"」中的课程，保留多个提醒和手动日程。取消不影响默认设置。")
+                    .setNegativeButton("取消",(d,w)->cancel()).setOnCancelListener(d->cancel())
                     .setPositiveButton("同步提醒",(d,w)->task("正在更新日历提醒…",()->{
                         int count=store.updateAlerts(monday,pending,minutes,System.currentTimeMillis());
                         send("info",json("message","已更新 "+count+" 次课的提醒"));

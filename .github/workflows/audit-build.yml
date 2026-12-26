@@ -42,3 +42,14 @@ jobs:
           export JAVA_HOME="$JAVA_HOME_17_X64"
           export PATH="$JAVA_HOME/bin:$PATH"
           ./gradlew --no-daemon :app:testReleaseUnitTest :app:lintRelease
+      - name: Count Android regression results
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from xml.etree import ElementTree
+          suites=[ElementTree.parse(p).getroot() for p in Path('app/build/test-results/testReleaseUnitTest').glob('TEST-*.xml')]
+          counts={name:sum(int(suite.get(name, '0')) for suite in suites) for name in ('tests','failures','errors','skipped')}
+          print('Android regression results:',counts)
+          assert counts['tests']>0 and not counts['failures'] and not counts['errors']
+          PY

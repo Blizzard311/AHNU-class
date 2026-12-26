@@ -121,6 +121,25 @@ public class CalendarEdgeTest {
         assertEquals(now.alerts,store.inspect(saved,moved).before.get(CalendarStore.PREFIX+selected.get(0).id).alerts);
     }
 
+    @Test public void calendarDefaultAndExistingReminderSyncAreIndependent()throws Exception{
+        try(ActivityController<MainActivity> ctrl=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity a=ctrl.get();flush(a);
+            read(a,COURSES,monday);
+            tap(a.ui.panel,"设置");
+            tap(a.ui.panel,"新导入与 ICS 提醒");
+            select("提前 10 分钟");
+            assertEquals(10,new org.json.JSONObject(a.getSharedPreferences("options",0).getString("options","{}")).getInt("reminder"));
+            assertEquals(2,store.alertChanges(monday,10,0).size()); // changing the default did not change the provider
+            tap(a.ui.panel,"同步已写入课次提醒");flush(a);
+            answer(DialogInterface.BUTTON_NEGATIVE);flush(a);
+            assertEquals(2,store.alertChanges(monday,10,0).size());
+            tap(a.ui.panel,"同步已写入课次提醒");flush(a);
+            answer(DialogInterface.BUTTON_POSITIVE);flush(a);
+            assertEquals(0,store.alertChanges(monday,10,0).size());
+            assertEquals(2,store.agenda().all.size()); // no duplicate events
+        }
+    }
+
     @Test public void manualEventKeepsVisibleCalendarCourses() throws Exception {
         try(ActivityController<MainActivity> ctrl=Robolectric.buildActivity(MainActivity.class).setup()){
             MainActivity a=ctrl.get();flush(a);

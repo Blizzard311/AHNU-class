@@ -92,5 +92,8 @@ public class ReminderDeliveryTest {
         assertFalse(clock.hasExtra(AlarmClock.EXTRA_DAYS));
         assertFalse(clock.getBooleanExtra(AlarmClock.EXTRA_SKIP_UI,true));
         assertNull(SystemAlarm.request(at,at-90000000,zone,"期末考试"));
+        assertTrue(SystemAlarm.actionCaption(at,at-7200000,zone,"另设系统闹钟").startsWith("另设系统闹钟"));
+        assertTrue(SystemAlarm.actionCaption(at,at-90000000,zone,"另设系统闹钟").startsWith("打开时钟手动核对"));
+        assertTrue(SystemAlarm.actionCaption(at,at-90000000,zone,"另设系统闹钟").endsWith("09:00"));
     }
 }
