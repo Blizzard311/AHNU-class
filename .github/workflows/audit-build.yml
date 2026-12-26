@@ -53,43 +53,37 @@ jobs:
           print('Android regression results:',counts)
           assert counts['tests']>0 and not counts['failures'] and not counts['errors']
           PY
-      - name: Sign owner-authorized package with original certificate
-        if: github.event_name == 'push' && github.event.head_commit.message == 'Seal owner-only AHNU-class 0.6.4 delivery 20261226'
-        env:
-          KEYSTORE_BASE64: >-
-            ${{ secrets.KEYSTORE_BASE64 || secrets.ANDROID_KEYSTORE_BASE64 || secrets.RELEASE_KEYSTORE_BASE64 ||
-                secrets.KEXU_KEYSTORE_BASE64 || secrets.AHNU_KEYSTORE_BASE64 || secrets.SIGNING_KEY || secrets.ANDROID_KEYSTORE ||
-                secrets.KEYSTORE_B64 || secrets.ANDROID_KEYSTORE_B64 || secrets.KEYSTORE_FILE_BASE64 || secrets.SIGNING_KEY_BASE64 ||
-                secrets.ANDROID_RELEASE_KEYSTORE_BASE64 || secrets.KEXU_KEYSTORE || secrets.RELEASE_KEYSTORE || secrets.KEYSTORE }}
-          KEYSTORE_PASSWORD: >-
-            ${{ secrets.KEYSTORE_PASSWORD || secrets.ANDROID_KEYSTORE_PASSWORD || secrets.RELEASE_KEYSTORE_PASSWORD ||
-                secrets.KEXU_KEYSTORE_PASSWORD || secrets.AHNU_KEYSTORE_PASSWORD || secrets.STORE_PASSWORD || secrets.KEY_STORE_PASSWORD ||
-                secrets.ANDROID_STORE_PASSWORD || secrets.SIGNING_STORE_PASSWORD || secrets.RELEASE_STORE_PASSWORD ||
-                secrets.ANDROID_RELEASE_STORE_PASSWORD || secrets.KEXU_STORE_PASSWORD }}
-          KEY_ALIAS: >-
-            ${{ secrets.KEY_ALIAS || secrets.ANDROID_KEY_ALIAS || secrets.RELEASE_KEY_ALIAS ||
-                secrets.KEXU_KEY_ALIAS || secrets.AHNU_KEY_ALIAS || secrets.KEYSTORE_ALIAS || secrets.SIGNING_KEY_ALIAS ||
-                secrets.KEYSTORE_KEY_ALIAS || secrets.ANDROID_RELEASE_KEY_ALIAS || secrets.ALIAS }}
-          KEY_PASSWORD: >-
-            ${{ secrets.KEY_PASSWORD || secrets.ANDROID_KEY_PASSWORD || secrets.RELEASE_KEY_PASSWORD ||
-                secrets.KEXU_KEY_PASSWORD || secrets.AHNU_KEY_PASSWORD || secrets.KEYSTORE_KEY_PASSWORD || secrets.SIGNING_KEY_PASSWORD ||
-                secrets.ANDROID_RELEASE_KEY_PASSWORD }}
-        run: bash tools/sign-release.sh
-      - name: Seal APK for private delivery (ciphertext only)
-        if: github.event_name == 'push' && github.event.head_commit.message == 'Seal owner-only AHNU-class 0.6.4 delivery 20261226'
+      - name: Seal unsigned APK and installed official build tools for local signing
+        if: github.event_name == 'push' && github.event.head_commit.message == 'Seal unsigned AHNU-class 0.6.4 and Android build-tools for local signing 20261226'
         shell: bash
         run: |
           set -euo pipefail
           umask 077
-          apk=build/release/AHNU-class.apk
+          apk=app/build/outputs/apk/release/app-release-unsigned.apk
           tools="$ANDROID_HOME/build-tools/34.0.0"
           test -s "$apk"
-          "$tools/apksigner" verify --print-certs "$apk" |
-            awk '/^Signer #[0-9]+ certificate SHA-256 digest: / { print $NF }' |
-            grep -Fxq 775d9470f0e06fc197ea0516764bd5d0d04e7cdb28bd6ccadde62a066ad75810
+          "$tools/zipalign" -c 4 "$apk"
           "$tools/aapt" dump badging "$apk" |
             grep -E "^package: name='io.github.blizzard311.kexu.mobile' versionCode='12' versionName='0.6.4'"
-          mkdir -p "$RUNNER_TEMP/ahnu-delivery"
+          test -s "$tools/lib/apksigner.jar"
+          test -x "$tools/zipalign"
+          test -x "$tools/aapt"
+          export AHNU_UNSIGNED="$apk" AHNU_TOOLS="$tools"
+          export AHNU_PAYLOAD="$RUNNER_TEMP/ahnu-unsigned.zip"
+          mkdir -p "$RUNNER_TEMP/ahnu-unsigned-delivery"
+          python3 - <<'PY'
+          import hashlib,os,zipfile
+          from pathlib import Path
+          sdk=Path(os.environ['AHNU_TOOLS'])
+          files={'app-release-unsigned.apk':Path(os.environ['AHNU_UNSIGNED']),
+                 'apksigner.jar':sdk/'lib/apksigner.jar',
+                 'zipalign':sdk/'zipalign',
+                 'aapt':sdk/'aapt'}
+          with zipfile.ZipFile(os.environ['AHNU_PAYLOAD'],'w',compression=zipfile.ZIP_DEFLATED) as bundle:
+              for name,path in files.items():
+                  print(hashlib.sha256(path.read_bytes()).hexdigest(),name,flush=True)
+                  bundle.write(path,name)
+          PY
           cat > "$RUNNER_TEMP/ahnu-delivery-public.pem" <<'CERTIFICATE'
           -----BEGIN CERTIFICATE-----
           MIIEITCCAomgAwIBAgIUJQ6DS81cPnYHfQB6Q6cRd7TTtxUwDQYJKoZIhvcNAQEL
@@ -117,18 +111,17 @@ jobs:
           NngCAWo=
           -----END CERTIFICATE-----
           CERTIFICATE
-          openssl cms -encrypt -binary -aes-256-gcm -in "$apk" -outform DER \
-            -out "$RUNNER_TEMP/ahnu-delivery/AHNU-class-0.6.4.apk.p7m" \
+          openssl cms -encrypt -binary -aes-256-gcm -in "$AHNU_PAYLOAD" -outform DER \
+            -out "$RUNNER_TEMP/ahnu-unsigned-delivery/ahnu-unsigned-0.6.4.zip.p7m" \
             -recip "$RUNNER_TEMP/ahnu-delivery-public.pem" \
             -keyopt rsa_padding_mode:oaep -keyopt rsa_oaep_md:sha256
-          sha256sum "$RUNNER_TEMP/ahnu-delivery/AHNU-class-0.6.4.apk.p7m"
-          echo "Only encrypted bytes are eligible for artifact upload."
-      - name: Upload encrypted owner-only artifact
-        if: github.event_name == 'push' && github.event.head_commit.message == 'Seal owner-only AHNU-class 0.6.4 delivery 20261226'
+          sha256sum "$RUNNER_TEMP/ahnu-unsigned-delivery/ahnu-unsigned-0.6.4.zip.p7m"
+      - name: Upload encrypted bytes only
+        if: github.event_name == 'push' && github.event.head_commit.message == 'Seal unsigned AHNU-class 0.6.4 and Android build-tools for local signing 20261226'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: AHNU-class-0.6.4-private-encrypted
-          path: ${{ runner.temp }}/ahnu-delivery/AHNU-class-0.6.4.apk.p7m
+          name: AHNU-class-0.6.4-local-signing-encrypted
+          path: ${{ runner.temp }}/ahnu-unsigned-delivery/ahnu-unsigned-0.6.4.zip.p7m
           retention-days: 1
           if-no-files-found: error
           compression-level: 0
