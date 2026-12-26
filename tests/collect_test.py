@@ -28,6 +28,18 @@ with sync_playwright() as p:
     assert fixture('<iframe srcdoc="'+lesson+'"></iframe>')==''
     page.route("**/course",lambda rt:rt.fulfill(status=200,content_type='text/html; charset=utf-8',body='<body>'+lesson+'</body>'))
     assert json.loads(fixture('<iframe src="/course"></iframe>'))['text'].startswith("示例课")
+    no_date=json.loads(fixture('<iframe src="/course"></iframe>'))
+    assert no_date["monday"]==""
+    split=json.loads(fixture(box+'<iframe src="/course"></iframe>'))
+    assert split["monday"]=="2027-02-22" and not split["explicitMonday"] and not split.get("reviewDate")
+    split_date=json.loads(fixture('<div>起始日期 2027-2-22</div><iframe src="/course"></iframe>'))
+    assert split_date["monday"]=="2027-02-22" and split_date["explicitMonday"]
+    split_conflict=json.loads(fixture('<div>起始日期 2026-8-31</div>'+box+'<iframe src="/course"></iframe>'))
+    assert split_conflict["monday"]=="2027-02-22" and split_conflict["reviewDate"]
+    two_selects=json.loads(fixture(box+box.replace(" selected","").replace("<option>2026-2027-1","<option selected>2026-2027-1")+'<iframe src="/course"></iframe>'))
+    assert two_selects["reviewDate"]
+    unknown=json.loads(fixture(box.replace("2026-2027","2027-2028")+'<iframe src="/course"></iframe>'))
+    assert unknown["monday"]=="" and unknown["reviewDate"]
     assert fixture('<iframe src="https://example.invalid/course"></iframe>')==''
     assert fixture('<iframe style="display:none" src="/course"></iframe>')==""
     assert fixture('<iframe style="visibility:hidden" src="/course"></iframe>')==""
@@ -83,4 +95,4 @@ with sync_playwright() as p:
     page.goto("https://example.invalid/test")
     assert fixture(lesson)==''
     browser.close()
-    print("44 browser assertions passed")
+    print("50 browser assertions passed")

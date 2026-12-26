@@ -115,14 +115,30 @@ public class IntegrationProbeTest {
             assertEquals(1,a.ui.book.all.size());
         }
     }
-    @Test @Config(sdk=35) public void dateFromFirstPageBeatsSemesterPreset()throws Exception{
+    @Test @Config(sdk=35) public void conflictingDateRequiresConfirmationAndCancellationPreservesSchedule()throws Exception{
         try(ActivityController<MainActivity> ctrl=Robolectric.buildActivity(MainActivity.class).setup()){
             MainActivity a=ctrl.get();
-            a.ui.receive("collected",MainActivity.json("monday","2026-09-07","explicitMonday",true),null);
-            read(a,COURSES,LocalDate.of(2026,8,31));
-            assertEquals(LocalDate.of(2026,9,7),a.ui.data.monday);
+            LocalDate original=LocalDate.of(2026,8,31),correct=LocalDate.of(2026,9,7);
+            PlannerStore.before(a,15);
+            read(a,COURSES,original);
+            String saved=a.getSharedPreferences("local_course",0).getString("copy","");
+            long alarm=PlannerStore.read(a).notifications.get(0).at;
+            a.ui.receive("collected",MainActivity.json("monday",correct.toString(),"explicitMonday",true),null);
+            read(a,COURSES,original);
+            assertTrue(ShadowDialog.getLatestDialog() instanceof DatePickerDialog);
+            assertEquals(saved,a.getSharedPreferences("local_course",0).getString("copy",""));
+            assertEquals(alarm,PlannerStore.read(a).notifications.get(0).at);
+            answer(DialogInterface.BUTTON_NEGATIVE);
+            assertEquals(original,a.ui.data.monday);
+            // A first read with no metadata must also require confirmation.
+            a.ui.receive("collected",MainActivity.json("text",COURSES),null);
+            DatePickerDialog date=(DatePickerDialog)ShadowDialog.getLatestDialog();
+            date.getDatePicker().updateDate(2026,8,7);
+            answer(DialogInterface.BUTTON_POSITIVE);
+            flush(a);
+            assertEquals(correct,a.ui.data.monday);
             assertEquals(LocalDate.of(2026,9,9),a.ui.book.all.get(0).date);
-            assertTrue(a.ui.data.warnings.get(0).contains("起始日期"));
+            assertEquals(alarm+7L*86400000L,PlannerStore.read(a).notifications.get(0).at);
         }
     }
     @Test @Config(sdk=35) public void notificationOpensSelectedDayAfterLeavingPortal()throws Exception{

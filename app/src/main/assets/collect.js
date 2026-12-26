@@ -16,9 +16,9 @@
         return;
       }else{
         const value=doc.body.innerText || '';
-        if(value && value.length<=250000){
+        if(value.length<=250000){
           const selected=Array.from(doc.querySelectorAll('select')).filter(visible)
-            .map(s=>s.options[s.selectedIndex]).filter(Boolean).map(o=>o.text.trim())
+            .map(s=>s.options[s.selectedIndex]).filter(Boolean).map(o=>o.text.normalize('NFKC').trim())
             .filter(s=>/^20\d\d-20\d\d-[12]$/.test(s));
           docs.push({value,selected});
         }
@@ -41,14 +41,23 @@
       if(banner&&!/^(学生|同学|老师|姓名|示例|用户|管理员)$/.test(banner[1]))people.add(banner[1]);
     }
   }
-  let text='',monday='',fallback='',localStart='';
+  let text='',fallback='',localStart='';
+  const dates=new Set(), selectedTerms=new Set(), printedTerms=new Set();
+  const preset=term=>term==='2026-2027-1'?'2026-08-31':term==='2026-2027-2'?'2027-02-22':'';
+  const knownTerm=terms=>terms.size===1?preset([...terms][0]):'';
   for(const {value:raw,selected} of docs) {
     const t=raw.normalize('NFKC').replace(/\r/g,'');
-    const d=t.match(/起始日期\s*:?\s*(20\d\d)\s*-\s*(\d{1,2})\s*-\s*(\d{1,2})/);
-    const start=d?d[1]+'-'+d[2].padStart(2,'0')+'-'+d[3].padStart(2,'0'):'';
-    if(start){monday=start;readBanner(t.split(/\n/).map(x=>x.trim()).filter(Boolean));}
+    const lines=t.split(/\n/).map(s=>s.trim()).filter(Boolean);
+    const starts=[], pattern=/起始日期\s*:?\s*(20\d\d)\s*-\s*(\d{1,2})\s*-\s*(\d{1,2})/g;
+    let d;
+    while((d=pattern.exec(t))!==null)starts.push(d[1]+'-'+d[2].padStart(2,'0')+'-'+d[3].padStart(2,'0'));
+    const start=starts[0]||'';
+    for(const date of starts)dates.add(date);
+    const printed=lines.filter(s=>/^20\d\d-20\d\d-[12]$/.test(s));
+    for(const term of selected)selectedTerms.add(term);
+    for(const term of printed)printedTerms.add(term);
+    if(start)readBanner(lines);
     if(/总课时/.test(t) && (/授课教师/.test(t)||/已安排课时/.test(t))){
-      const lines=t.split(/\n/).map(s=>s.trim()).filter(Boolean);
       const i=lines.findIndex(s=>/^(?:课程(?:代码|编号)[: ]*)?\d{8}(?!\d)/.test(s));
       if(i>0){
         let j=i-1;
@@ -57,17 +66,24 @@
         const part=lines.slice(j).join('\n');
         if(part.length>text.length && part.length<=200000){
             text=part;localStart=start;
-            const options=new Set(selected.length?selected:lines.filter(s=>/^20\d\d-20\d\d-[12]$/.test(s)));
-            fallback=options.size===1?(options.has("2026-2027-1")?"2026-08-31":options.has("2026-2027-2")?"2027-02-22":""):"";
+            fallback=knownTerm(new Set(selected.length?selected:printed));
           }
       }
     }
   }
   // A time printed on the grid can reflect only one season. Resolve periods for each date in Java.
+  // A selected semester can live in a parent frame, while the courses live in a child.
+  // Prefer the course document's own dates, but retain all conflicting metadata for review.
+  const terms=selectedTerms.size?selectedTerms:printedTerms;
+  const globalFallback=knownTerm(terms);
+  const globalDate=dates.size===1?[...dates][0]:'';
+  const inferred=fallback||globalFallback;
+  const monday=localStart||inferred||globalDate;
   if(!text&&!monday)return '';
-  // A different tab can still show the previous semester's grid.
-  const result={text,monday:localStart||fallback||monday,explicitMonday:!!(localStart||(!fallback&&monday))};
-  if(new Set([localStart,fallback,monday].filter(Boolean)).size>1)result.reviewDate=true;
+  const result={text,monday,explicitMonday:!!(localStart||(!inferred&&globalDate))};
+  const conflictingTerms=terms.size>1 || (terms.size===1&&!globalFallback);
+  if(conflictingTerms || new Set([...dates,fallback,globalFallback].filter(Boolean)).size>1)
+    result.reviewDate=true;
   if(people.size===1)result.student=[...people][0];
   return JSON.stringify(result);
 })()

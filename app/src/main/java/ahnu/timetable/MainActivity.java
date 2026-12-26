@@ -806,6 +806,9 @@ public final class MainActivity extends Activity {
         root.addView(portal);w.requestFocus();
         w.loadUrl(entry);
     }
+    int importReadId(){return readId;}
+    boolean isImportReadCurrent(int ticket){return ticket==readId&&!isFinishing()&&!isDestroyed();}
+    void cancelImportRead(int ticket){if(isImportReadCurrent(ticket))endRead();}
     private void endRead(){
         readId++;reading=false;root.removeCallbacks(readTimeout);
         if(readAction!=null){readAction.setEnabled(true);readAction.setText("读取课表");}

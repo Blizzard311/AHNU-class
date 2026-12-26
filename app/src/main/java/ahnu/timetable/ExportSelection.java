@@ -6,7 +6,13 @@ import java.util.*;
 final class ExportSelection {
     private ExportSelection(){}
     static String key(Schedule.Row row){
-        return row.course.code+"/"+row.lesson.week+"/"+row.lesson.date.getDayOfWeek().getValue()+"/"+row.slot;
+        return row.course.code+"/"+row.lesson.week+"/"+row.lesson.date.getDayOfWeek().getValue()+"/"+row.lesson.first;
+    }
+    /** Old copies stored first-last; use the same identity as Schedule.Row. */
+    static Set<String> migrate(Set<String> keys){
+        Set<String> result=new HashSet<>();
+        for(String key:keys)result.add(key.replaceFirst("^(\\d{8}/\\d{1,2}/[1-7]/\\d{1,2})-\\d{1,2}$","$1"));
+        return result;
     }
     static void keep(Schedule previous,Schedule next,Set<String> enabled,Set<String> skipped){
         boolean same=previous!=null&&previous.monday.equals(next.monday);
@@ -20,6 +26,8 @@ final class ExportSelection {
         enabled.clear();
         enabled.addAll(choices);
         if(same){
+            Set<String> migrated=migrate(skipped);
+            skipped.clear();skipped.addAll(migrated);
             Set<String> occurrences=new HashSet<>();
             for(Schedule.Row row:next.rows)if(row.course.selectable())occurrences.add(key(row));
             skipped.retainAll(occurrences);

@@ -1,6 +1,7 @@
 package ahnu.timetable;
 
 import android.app.*;
+import android.content.DialogInterface;
 import android.content.res.Configuration;
 import android.content.res.ColorStateList;
 import android.graphics.*;
@@ -42,8 +43,7 @@ final class NativeScreen {
     private boolean calendarError;
     private int returnY;
     private LocalDate displayed;
-    private String pendingMonday="";
-    private boolean pendingMondayExplicit;
+    private final ImportDate importDate=new ImportDate();
     private int subtext,divider,clay,apricot,sage,leaf;
     private int mainButton(){return dark?0xff3e62aa:PRIMARY;}
     void agenda(Agenda snapshot,boolean error){
@@ -117,7 +117,7 @@ final class NativeScreen {
             monday=s.monday;loadRules();if(pending)data=s;else archived=s;
             future=file.getBoolean("future",true);
             Set<String> codes=file.getStringSet("enabled",Collections.emptySet());
-            Set<String> exclusions=file.getStringSet("skipped",Collections.emptySet());
+            Set<String> exclusions=ExportSelection.migrate(file.getStringSet("skipped",Collections.emptySet()));
             for(AhnuCourseParser.Course c:s.courses)if(c.selectable()&&codes.contains(c.code))enabled.add(c.code);
             for(Schedule.Row r:s.rows)if(r.course.selectable()&&exclusions.contains(selectionKey(r)))skipped.add(selectionKey(r));
         }
@@ -127,7 +127,7 @@ final class NativeScreen {
         if(data!=null||archived!=null)a.remember(null,enabled,skipped,future,data!=null&&archived==null,false,false);
     }
     private void finishReview(){
-        archived=data;data=null;remember();pendingMonday="";pendingMondayExplicit=false;previewed.clear();
+        archived=data;data=null;remember();importDate.reset();previewed.clear();
         choosing=adjusting=showFinished=false;limit=24;
     }
     private void reopen(){
@@ -172,7 +172,7 @@ final class NativeScreen {
         switch(type){
             case "parsed":{
                 Schedule previous=catalog();
-                monday=current.monday;loadRules();save();pendingMonday="";pendingMondayExplicit=false;
+                monday=current.monday;loadRules();save();importDate.reset();
                 data=current;archived=null;
                 if(o.optBoolean("rebase")){
                     a.remember(o.optString("copy"),enabled,skipped,future,true,false,false);
@@ -189,25 +189,27 @@ final class NativeScreen {
                 viewing=null;go(0);say("已保存到 AHNU-class · 共 "+current.courses.size()+" 门课");break;
             }
             case "collected":{
-                String start=o.optString("monday");
-                boolean explicit=o.optBoolean("explicitMonday");
-                boolean disagrees=!start.isEmpty()&&!pendingMonday.isEmpty()&&!start.equals(pendingMonday);
-                if(!start.isEmpty()&&(!pendingMondayExplicit||explicit)){
-                    try{
-                        LocalDate date=LocalDate.parse(start);
-                        if(date.getDayOfWeek()==DayOfWeek.MONDAY && date.getYear()>=2000 && date.getYear()<=2100){
-                            pendingMonday=start;pendingMondayExplicit=explicit;
-                        }
-                        else say("请核对第一周的日期");
-                    }catch(DateTimeException ex){say("请核对第一周的日期");}
-                }
-                String incoming=o.optString("text");
-                if(!incoming.isEmpty()){
-                    String date=pendingMonday.isEmpty()?monday.toString():pendingMonday;
-                    boolean guessed=pendingMonday.isEmpty();
-                    pendingMonday="";pendingMondayExplicit=false;busy=true;
-                    a.action(json("action","parse","text",incoming,"monday",date,"guessed",guessed,
-                        "reviewDate",disagrees||o.optBoolean("reviewDate"),"student",o.optString("student")));
+                importDate.observe(o.optString("monday"),o.optBoolean("explicitMonday"),o.optBoolean("reviewDate"));
+                if(!o.optString("text").isEmpty()){
+                    LocalDate date=importDate.suggested(monday);
+                    boolean review=importDate.requiresConfirmation();
+                    importDate.reset();
+                    int ticket=a.importReadId();
+                    if(review){
+                        // Require an explicit first Monday before replacing the local term or alarms.
+                        DatePickerDialog dialog=new DatePickerDialog(a,(v,y,m,d)->{
+                            LocalDate chosen=LocalDate.of(y,m+1,d);
+                            if(!ImportDate.valid(chosen)){
+                                a.cancelImportRead(ticket);say("请选择 2000 至 2100 年间第一教学周的周一");return;
+                            }
+                            parseCollected(o,chosen,ticket);
+                        },date.getYear(),date.getMonthValue()-1,date.getDayOfMonth());
+                        dialog.setTitle("核对第一教学周的周一");
+                        dialog.setMessage("网页首周日期缺失或有冲突。请对照本学期校历选择周一，确认后才读取课表。取消保留原课表和提醒。");
+                        dialog.setButton(DialogInterface.BUTTON_NEGATIVE,"取消",(d,w)->a.cancelImportRead(ticket));
+                        dialog.setOnCancelListener(d->a.cancelImportRead(ticket));
+                        dialog.show();
+                    }else parseCollected(o,date,ticket);
                 }
                 break;
             }
@@ -234,6 +236,12 @@ final class NativeScreen {
                 break;
         }
     }
+    private void parseCollected(JSONObject o,LocalDate date,int ticket){
+        if(!a.isImportReadCurrent(ticket))return;
+        busy=true;
+        a.action(json("action","parse","text",o.optString("text"),"monday",date.toString(),
+            "guessed",false,"reviewDate",false,"student",o.optString("student")));
+    }
     private void say(String msg){Toast.makeText(a,msg,Toast.LENGTH_LONG).show();}
     private int dp(int n){return Math.round(n*a.getResources().getDisplayMetrics().density);}
     private GradientDrawable shape(int color,int radius){
@@ -259,7 +267,7 @@ final class NativeScreen {
         area.addView(mark,new FrameLayout.LayoutParams(dp(23),dp(23),Gravity.CENTER));
         tap(area,action);return area;
     }
-    void resetRead(){pendingMonday="";pendingMondayExplicit=false;}
+    void resetRead(){importDate.reset();}
     private void tap(View v,Runnable onClick){
         v.setFocusable(true);
         if(v instanceof LinearLayout || v instanceof FrameLayout){
@@ -537,7 +545,7 @@ final class NativeScreen {
         shortcuts.addView(button("导入说明",14,accent,0,this::help));
     }
     private void clearDraft(){
-        data=null;archived=null;viewing=null;usingLocal=false;book=device;enabled.clear();skipped.clear();previewed.clear();pendingMonday="";pendingMondayExplicit=false;
+        data=null;archived=null;viewing=null;usingLocal=false;book=device;enabled.clear();skipped.clear();previewed.clear();importDate.reset();
         device=Agenda.EMPTY;a.action(json("action","clear"));
     }
     private String seasonName(boolean winter){return winter?"冬令时":"夏令时";}
@@ -813,7 +821,8 @@ final class NativeScreen {
     }
     private void courseInfo(AhnuCourseParser.Course course){
         StringBuilder bodyText=new StringBuilder(course.hoursText()).append(course.tags());
-        if(course.online)bodyText.append("\n\n网课没有固定排课，仅列出课程名称，不写入手机日历。");
+        if(course.unscheduled())bodyText.append(course.online?"\n\n网课没有固定排课，不写入手机日历。":
+            "\n\n暂无固定排课，授课形式未确认，不写入手机日历。");
         else{
             if(course.exempt)bodyText.append("\n这门课已免听，仅供查看。");
             bodyText.append("\n共 ").append(course.lessons.size()).append(" 次课");
@@ -848,17 +857,22 @@ final class NativeScreen {
         gap(r,5);r.addView(new Glyph(a,"next",subtext),dp(15),dp(15));box.addView(r);tap(r,()->courseInfo(c));
     }
     private void exceptions(){
-        List<AhnuCourseParser.Course> ended=new ArrayList<>(),special=new ArrayList<>(),online=new ArrayList<>();
+        List<AhnuCourseParser.Course> ended=new ArrayList<>(),special=new ArrayList<>(),online=new ArrayList<>(),pending=new ArrayList<>();
         LocalDateTime now=LocalDateTime.now(Schedule.CHINA);
         for(AhnuCourseParser.Course c:data.courses){
             if(c.online)online.add(c);
+            else if(c.unscheduled())pending.add(c);
             else if(c.exempt)special.add(c);
             else if(future&&finished(c,now))ended.add(c);
             else if(c.retake)special.add(c);
         }
-        if(ended.isEmpty()&&special.isEmpty()&&online.isEmpty())return;
+        if(ended.isEmpty()&&special.isEmpty()&&online.isEmpty()&&pending.isEmpty())return;
         space(body,10);LinearLayout box=surface();
         for(AhnuCourseParser.Course c:special)summaryRow(box,c,false);
+        for(AhnuCourseParser.Course c:pending){
+            if(box.getChildCount()>0)divide(box);
+            lineItem(box,c.title+c.tags().replace("  ·  待排",""),"暂无固定排课，授课形式未确认","待排",muted,soft,()->courseInfo(c));
+        }
         if(!online.isEmpty()){
             if(box.getChildCount()>0)divide(box);
             LinearLayout r=row();r.setPadding(0,dp(10),0,dp(10));r.setMinimumHeight(dp(57));
@@ -1109,13 +1123,13 @@ final class NativeScreen {
                     if(next==null)next=e;
                     remaining++;
                 }
-                String caption=c.online?"没有固定课次":c.exempt?"免听课仅供查看":next==null?
+                String caption=c.unscheduled()?(c.online?"没有固定课次":"暂无排课 · 授课形式未确认"):c.exempt?"免听课仅供查看":next==null?
                     "共 "+c.lessons.size()+" 次课":md(next.item.date)+"  "+Agenda.clock(next.item.start)+"  ·  "+next.item.place;
                 labels.addView(text(caption,12,muted,false));
                 courseBadges(r,c);
                 if(!c.exempt){
                     gap(r,5);
-                    r.addView(c.online?tag("网课",accent,soft):next==null?tag("已结课",sage,leaf):tag("余 "+remaining+" 次",clay,apricot));
+                    r.addView(c.online?tag("网课",accent,soft):c.unscheduled()?tag("待排",muted,soft):next==null?tag("已结课",sage,leaf):tag("余 "+remaining+" 次",clay,apricot));
                 }
                 gap(r,5);r.addView(new Glyph(a,"next",subtext),dp(16),dp(16));box.addView(r);tap(r,()->courseInfo(c));
             }

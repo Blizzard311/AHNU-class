@@ -10,12 +10,14 @@ public final class AhnuCourseParser {
     private AhnuCourseParser() {}
     private static final String NUM = "([一二三四五六七八九十0-9]{1,3})";
     private static final String SEP = "[~∼〜—–-]";
+    private static final String WEEK_RANGE="[0-9]{1,2}(?: *"+SEP+" *[0-9]{1,2})?";
+    private static final String WEEKS=WEEK_RANGE+"(?: *周? *[,、] *"+WEEK_RANGE+"){0,52}";
     private static final Pattern CODE = Pattern.compile("(?<![0-9])([0-9]{8})(?![0-9])");
     private static final Pattern PLANNED = Pattern.compile("已安排课时 *\\( *(\\d+) *\\)");
     private static final Pattern TOTAL = Pattern.compile("总课时 *\\( *(\\d+) *\\)");
     // 一条安排必须以“周次 + 星期 + 节次”开头。班级间的分号不是排课分隔标记。
     private static final Pattern SLOT = Pattern.compile(
-        "(?<![0-9])([0-9]{1,2})(?: *" + SEP + " *([0-9]{1,2}))? *周 *" +
+        "(?<![0-9,、/])(?<![~∼〜—–-])(" + WEEKS + ") *周 *" +
         "(?:\\(([单双])周?\\) *)?(?:周|星期) *([一二三四五六日天1-7]) *第? *" +
         NUM + " *节(?: *" + SEP + " *第? *" + NUM + " *节)?");
     private static final Pattern PLACE = Pattern.compile(
@@ -52,12 +54,13 @@ public final class AhnuCourseParser {
             title=name; code=id; totalHours=total; scheduledHours=scheduled; segments=n;
             exempt=free;retake=repeat;online=web; lessons=Collections.unmodifiableList(rows);
         }
-        public boolean selectable(){return !exempt && !online;}
+        public boolean selectable(){return !exempt && !lessons.isEmpty();}
+        public boolean unscheduled(){return lessons.isEmpty();}
         public String tags(){
-            return (retake?"  ·  重修":"")+(exempt?"  ·  免听":"")+(online?"  ·  网课":"");
+            return (retake?"  ·  重修":"")+(exempt?"  ·  免听":"")+(online?"  ·  网课":unscheduled()?"  ·  待排":"");
         }
         public String hoursText(){
-            if(online)return "总计 "+totalHours+" 课时";
+            if(unscheduled())return "总计 "+totalHours+" 课时";
             return totalHours==scheduledHours?scheduledHours+" 课时":
                 "总课时 "+totalHours+"，已安排 "+scheduledHours;
         }
@@ -77,6 +80,14 @@ public final class AhnuCourseParser {
                             "十一","十二","十三").indexOf(s);
         if (n<1) throw new IllegalArgumentException("无法识别节次 " + s);
         return n;
+    }
+
+    // Zero scheduled hours say nothing about the delivery mode. Only explicit
+    // metadata such as the course type printed next to the course code counts.
+    private static boolean explicitlyOnline(String body){
+        String web="(?:网课|网络课程|线上课程|线上教学|网络教学)";
+        return body.matches("^ *"+web+"(?: .*|$)")
+                || Pattern.compile("(?:^| )(?:授课方式|教学方式|课程类型|课程性质|课程类别|学习方式) *: *"+web+"(?= |$)").matcher(body).find();
     }
 
     public static Course parse(String text, LocalDate monday) {
@@ -109,11 +120,18 @@ public final class AhnuCourseParser {
         int planned=stated?hours(PLANNED,s):0;
         Matcher slot=SLOT.matcher(s);
         List<MatchResult> blocks=new ArrayList<>();
-        while (slot.find()) blocks.add(slot.toMatchResult());
+        while (slot.find()) {
+            // Disallow silently parsing the tail of a malformed enumerated week list
+            // (e.g., 1, , 5周 or 1/5周) as a single week.
+            String leading=s.substring(0,slot.start()).trim();
+            if(leading.matches(".*(?:[0-9]|[0-9] *周|[,、/~∼〜—–-]) *[,、/~∼〜—–-] *$"))
+                throw new IllegalArgumentException("周次列表未识别，请核对排课");
+            blocks.add(slot.toMatchResult());
+        }
         if(planned==0 && blocks.isEmpty()){
             if(WEEK_FRAGMENT.matcher(s).find() || s.matches(".*(?:周|星期) *[一二三四五六日天] *第.*"))
-                throw new IllegalArgumentException("网页有上课信息但没有完整节次，请核对");
-            return new Course(title,id.group(1),total,0,0,exempt,retake,true,Collections.emptyList());
+                throw new IllegalArgumentException("网页有上课信息但没有完整周次和节次，请核对");
+            return new Course(title,id.group(1),total,0,0,exempt,retake,explicitlyOnline(s.substring(id.end())),Collections.emptyList());
         }
         if (blocks.isEmpty()) throw new IllegalArgumentException("未识别到周次和节次");
         String pre=s.substring(0,blocks.get(0).start());
@@ -129,17 +147,22 @@ public final class AhnuCourseParser {
                 .replaceFirst(" *\\([0-9]{5,10}\\) *$","").trim();
             Matcher loc=PLACE.matcher(details);
             if (!loc.matches() || details.contains(";") || WEEK_FRAGMENT.matcher(details).find())
-                throw new IllegalArgumentException("第 "+b.group(1)+(b.group(2)==null?"":"–"+b.group(2))+" 周，周"+b.group(4)+"的教室或教师未识别，未写入");
-            int from=Integer.parseInt(b.group(1));
-            int to=b.group(2)==null?from:Integer.parseInt(b.group(2));
-            int day=b.group(4).matches("[1-7]")?number(b.group(4))-1:
-                    "一二三四五六日".indexOf(b.group(4).replace('天','日'));
-            int first=number(b.group(5)),last=b.group(6)==null?first:number(b.group(6));
-            if (from<1 || to<from || to>53 || first<1 || last<first || last>13)
-                throw new IllegalArgumentException("周次或节次超出范围");
+                throw new IllegalArgumentException("第 "+b.group(1)+" 周，周"+b.group(3)+"的教室或教师未识别，未写入");
+            int day=b.group(3).matches("[1-7]")?number(b.group(3))-1:
+                    "一二三四五六日".indexOf(b.group(3).replace('天','日'));
+            int first=number(b.group(4)),last=b.group(5)==null?first:number(b.group(5));
+            if (first<1 || last<first || last>13)throw new IllegalArgumentException("周次或节次超出范围");
+            Set<Integer> weeks=new LinkedHashSet<>();
+            for(String interval:b.group(1).split(" *周? *[,、] *")){
+                String[] ends=interval.split(" *"+SEP+" *");
+                int from=Integer.parseInt(ends[0]),to=ends.length==2?Integer.parseInt(ends[1]):from;
+                if(from<1 || to<from || to>53)throw new IllegalArgumentException("周次或节次超出范围");
+                for(int w=from;w<=to;w++)
+                    if(!weeks.add(w))throw new IllegalArgumentException("同一门课的周次重复或重叠");
+            }
             int before=result.size();
-            for (int w=from;w<=to;w++) {
-                if (("单".equals(b.group(3)) && w%2==0) || ("双".equals(b.group(3)) && w%2!=0)) continue;
+            for (int w:weeks) {
+                if (("单".equals(b.group(2)) && w%2==0) || ("双".equals(b.group(2)) && w%2!=0)) continue;
                 LocalDate d=monday.plusWeeks(w-1).plusDays(day);
                 for (int p=first;p<=last;p++) {
                     if (!taken.add(d+"/"+p)) throw new IllegalArgumentException("同一门课的排课段重复或重叠");
@@ -147,7 +170,7 @@ public final class AhnuCourseParser {
                 }
                 result.add(new Lesson(w,d,first,last,loc.group(1),loc.group(2).trim(),loc.group(3)));
             }
-            if(result.size()==before)throw new IllegalArgumentException("第 "+from+" 周与单双周标记矛盾，请核对排课");
+            if(result.size()==before)throw new IllegalArgumentException("第 "+b.group(1)+" 周与单双周标记矛盾，请核对排课");
         }
         if (stated && actual!=planned) throw new IllegalArgumentException("解析出"+actual+"课时，教务显示已安排"+planned+"课时，请核对");
         result.sort(Comparator.comparing((Lesson a)->a.date).thenComparingInt(a->a.first));
