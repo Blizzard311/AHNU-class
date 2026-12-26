@@ -1,0 +1,44 @@
+name: Verify AHNU-class audit build
+on:
+  push:
+    branches: ['fix/timetable-import-audit-20261226']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: ahnu-audit-build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.repository == 'Blizzard311/AHNU-class' && github.ref == 'refs/heads/fix/timetable-import-audit-20261226'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # Existing project pin
+        with:
+          persist-credentials: false
+      - name: Build complete debug and unsigned release packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          if [[ ! -f "$ANDROID_HOME/platforms/android-35/android.jar" || ! -x "$ANDROID_HOME/build-tools/34.0.0/apksigner" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;34.0.0"
+          fi
+          ./gradlew --no-daemon :app:assembleDebug :app:assembleRelease
+          echo 'APK metadata and hashes (no signing credentials and no artifact upload)'
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify app/build/outputs/apk/debug/app-debug.apk
+          for apk in app/build/outputs/apk/debug/*.apk app/build/outputs/apk/release/*.apk; do
+            ls -l "$apk"
+            sha256sum "$apk"
+            "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging "$apk" | grep -E "^(package:|sdkVersion:|targetSdkVersion:)"
+          done
+      - name: Regression tests and Android lint
+        shell: bash
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          ./gradlew --no-daemon :app:testReleaseUnitTest :app:lintRelease
