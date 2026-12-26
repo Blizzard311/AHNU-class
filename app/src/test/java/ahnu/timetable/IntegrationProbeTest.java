@@ -1,6 +1,7 @@
 package ahnu.timetable;
 
 import android.app.*;
+import android.provider.AlarmClock;
 import android.content.*;
 import android.os.Looper;
 import android.view.View;
@@ -182,6 +183,120 @@ public class IntegrationProbeTest {
             tap(panel,"午休闹钟");select("提前 30 分钟");flush(a);
             assertEquals("30",PlannerStore.settings(a).afternoon);
             assertFalse(a.ui.wakeRequested());
+        }
+    }
+    private static long nextMorningAlarm(MainActivity a,int daysLater){
+        long now=System.currentTimeMillis();
+        LocalDate day=Agenda.day(now);
+        long at=Planner.millis(day,LocalTime.of(8,15));
+        if(at<=now){day=day.plusDays(1);at=Planner.millis(day,LocalTime.of(8,15));}
+        day=day.plusDays(daysLater);at=Planner.millis(day,LocalTime.of(8,15));
+        long start=at+45*60000L;
+        PlannerStore.save(a,new Planner.Edit("manual:wake-path",Planner.MAKEUP,"合成课程","", "",
+            start,start+45*60000L,15));
+        a.ui.itemChanged(day);
+        return at;
+    }
+    @Test public void savingSystemWakeFromRealSettingsOffersNativeClockImmediately()throws Exception{
+        try(ActivityController<MainActivity> ctrl=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity a=ctrl.get();flush(a);
+            allowNotifications(a);
+            long at=nextMorningAlarm(a,0);
+            tap(a.ui.panel,"提醒与闹钟");tap(a.ui.panel,"早起闹钟");select("提前 45 分钟");
+            select("系统时钟 · 每次前往手机时钟确认");
+            assertTrue(PlannerStore.systemClock(a));
+            assertEquals("45",PlannerStore.settings(a).morning);
+            assertEquals("前往时钟",((AlertDialog)ShadowDialog.getLatestDialog()).getButton(DialogInterface.BUTTON_POSITIVE).getText().toString());
+            answer(DialogInterface.BUTTON_NEGATIVE);flush(a);
+            assertNull(shadowOf(a).getNextStartedActivity());
+            assertFalse(PlannerStore.clockRequestWasSent(a,at));
+            assertFalse(a.ui.wakeRequested());
+            assertEquals(1,PlannerStore.read(a).notifications.size());
+            assertNull(a.getSystemService(AlarmManager.class).getNextAlarmClock());
+            // Saving the same setting again must immediately offer the actual handoff.
+            tap(a.ui.panel,"早起闹钟");select("提前 45 分钟");
+            answer(DialogInterface.BUTTON_POSITIVE);flush(a);
+            Intent request=shadowOf(a).getNextStartedActivity();
+            assertNotNull(request);
+            assertEquals(AlarmClock.ACTION_SET_ALARM,request.getAction());
+            LocalTime target=Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).toLocalTime();
+            assertEquals(target.getHour(),request.getIntExtra(AlarmClock.EXTRA_HOUR,-1));
+            assertEquals(target.getMinute(),request.getIntExtra(AlarmClock.EXTRA_MINUTES,-1));
+            assertFalse(request.hasExtra(AlarmClock.EXTRA_DAYS));
+            assertFalse(request.getBooleanExtra(AlarmClock.EXTRA_SKIP_UI,true));
+            assertTrue(PlannerStore.clockRequestWasSent(a,at)); // request, not proof of saved alarm
+            // Repeat action defaults to reviewing the Clock instead of sending a duplicate.
+            tap(a.ui.panel,"早起闹钟");select("提前 45 分钟");
+            assertEquals("打开时钟",((AlertDialog)ShadowDialog.getLatestDialog()).getButton(DialogInterface.BUTTON_POSITIVE).getText().toString());
+            answer(DialogInterface.BUTTON_POSITIVE);
+            Intent open=shadowOf(a).getNextStartedActivity();
+            assertNotNull(open);assertEquals(AlarmClock.ACTION_SHOW_ALARMS,open.getAction());
+            tap(a.ui.panel,"响铃方式");select("应用自动响铃 · 随课表排期");
+            answer(DialogInterface.BUTTON_NEGATIVE);
+            assertTrue(PlannerStore.systemClock(a));
+            tap(a.ui.panel,"响铃方式");select("应用自动响铃 · 随课表排期");
+            answer(DialogInterface.BUTTON_POSITIVE);
+            assertFalse(PlannerStore.systemClock(a));
+            assertEquals("45",PlannerStore.settings(a).morning);
+        }
+    }
+    @Test public void farWakeDoesNotSendWrongDatedAlarm()throws Exception{
+        try(ActivityController<MainActivity> ctrl=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity a=ctrl.get();flush(a);
+            long at=nextMorningAlarm(a,3);
+            tap(a.ui.panel,"提醒与闹钟");tap(a.ui.panel,"早起闹钟");select("提前 45 分钟");
+            select("系统时钟 · 每次前往手机时钟确认");
+            assertEquals("打开时钟",((AlertDialog)ShadowDialog.getLatestDialog()).getButton(DialogInterface.BUTTON_POSITIVE).getText().toString());
+            answer(DialogInterface.BUTTON_POSITIVE);
+            Intent open=shadowOf(a).getNextStartedActivity();
+            assertNotNull(open);assertEquals(AlarmClock.ACTION_SHOW_ALARMS,open.getAction());
+            assertFalse(PlannerStore.clockRequestWasSent(a,at));
+            assertTrue(PlannerStore.systemClock(a));
+            assertEquals("45",PlannerStore.settings(a).morning);
+        }
+    }
+    @Test public void noCompatibleClockDoesNotPretendRequestWasSentOrAutoFallback()throws Exception{
+        Application app=RuntimeEnvironment.getApplication();
+        shadowOf(app).checkActivities(true);
+        try(ActivityController<MainActivity> ctrl=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity a=ctrl.get();flush(a);
+            assertNull(a.getPackageManager().resolveActivity(new Intent(AlarmClock.ACTION_SET_ALARM),0));
+            long at=nextMorningAlarm(a,0);
+            tap(a.ui.panel,"提醒与闹钟");tap(a.ui.panel,"早起闹钟");select("提前 45 分钟");
+            select("系统时钟 · 每次前往手机时钟确认");
+            answer(DialogInterface.BUTTON_POSITIVE);
+            AlertDialog failure=(AlertDialog)ShadowDialog.getLatestDialog();
+            assertEquals("切回应用响铃",failure.getButton(DialogInterface.BUTTON_NEUTRAL).getText().toString());
+            assertFalse(PlannerStore.clockRequestWasSent(a,at));
+            assertTrue(PlannerStore.systemClock(a));
+            assertFalse(a.ui.wakeRequested());
+            answer(DialogInterface.BUTTON_NEUTRAL);
+            // Switching back still requires a separate, explicit acknowledgement.
+            assertTrue(PlannerStore.systemClock(a));
+            answer(DialogInterface.BUTTON_POSITIVE);
+            assertFalse(PlannerStore.systemClock(a));
+            assertTrue(a.ui.wakeRequested());
+        } finally{shadowOf(app).checkActivities(false);}
+    }
+    @Test public void activeLegacyWakeIsNotSilentlyChangedUntilModeChosen()throws Exception{
+        Application app=RuntimeEnvironment.getApplication();
+        app.getSharedPreferences("local_planner",0).edit().putString("morning","30").commit();
+        try(ActivityController<MainActivity> ctrl=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity a=ctrl.get();flush(a);
+            nextMorningAlarm(a,0);tap(a.ui.panel,"提醒与闹钟");
+            tap(a.ui.panel,"早起闹钟");select("提前 45 分钟");
+            answer(DialogInterface.BUTTON_NEGATIVE);
+            assertFalse(PlannerStore.hasExplicitClockChoice(a));
+            assertEquals("30",PlannerStore.settings(a).morning);
+            assertTrue(a.ui.wakeRequested());
+            tap(a.ui.panel,"早起闹钟");select("提前 45 分钟");
+            select("系统时钟 · 每次前往手机时钟确认");
+            answer(DialogInterface.BUTTON_NEGATIVE);
+            assertTrue(PlannerStore.hasExplicitClockChoice(a));
+            assertTrue(PlannerStore.systemClock(a));
+            assertEquals("45",PlannerStore.settings(a).morning);
+            assertFalse(a.ui.wakeRequested());
+            assertEquals(1,PlannerStore.read(a).notifications.size());
         }
     }
     @Test public void existingAutomaticWakesArePreserved()throws Exception{

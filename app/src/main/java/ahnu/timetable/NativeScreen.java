@@ -1222,7 +1222,7 @@ final class NativeScreen {
             .setPositiveButton(manual?"编辑":"换教室与提醒",(d,w)->edit(e));
         long at=e.reminder()>System.currentTimeMillis()?e.reminder():item.start;
         if(at>System.currentTimeMillis()){
-            TextView set=systemClockAction(at,"另设系统闹钟",e.type+" · "+item.title);
+            TextView set=systemClockAction(at,"另设系统闹钟",e.type+" · "+item.title,false);
             dialog.setView(set);
         }
         if(e.edit!=null)dialog.setNegativeButton(manual?"删除":"恢复原课次",(d,w)->new AlertDialog.Builder(a)
@@ -1315,18 +1315,21 @@ final class NativeScreen {
             Planner.Signal target=null;
             if(!"off".equals(mode)){
                 next=!system&&(!ring||!exact)?"未授权，暂不响铃":"暂无符合条件的课";
-                if(system||ring&&exact)for(Planner.Signal s:plan.wakes)if(s.at>now&&s.entry.part()==part){
-                    target=s;next=(system?"建议 ":"下次 ")+stamp(s.at)+"  ·  "+s.entry.item.title;break;
+                if(system||ring&&exact){
+                    target=nextWake(part,now);
+                    if(target!=null)next=(system?(PlannerStore.clockRequestWasSent(a,target.at)?"已发送 · 请核对 ":"建议 "):"下次 ")
+                        +stamp(target.at)+"  ·  "+target.entry.item.title;
                 }
             }
             lineItem(wakes,am?"早起闹钟":"午休闹钟",next,wakeLabel(mode),am?accent:clay,am?soft:apricot,()->wakePicker(am,mode));
             if(system&&target!=null){
                 Planner.Signal s=target;
-                wakes.addView(systemClockAction(s.at,"在系统时钟设置",s.label()+" · "+s.entry.item.title),-1,-2);
+                wakes.addView(systemClockAction(s.at,"在系统时钟设置",s.label()+" · "+s.entry.item.title,true),-1,-2);
             }
         }
         hint(!chosen?"首次开启请选择系统时钟或应用自动响铃。系统时钟需逐次确认，应用响铃会随课表自动调整。":
-            system?"当前应用不播放闹钟。系统接口只能设置下一次时分匹配的闹钟；其他日期请在支持日期设置的时钟中自行核对，或等日期临近再操作。关闭或改期也需在手机时钟操作。":
+            system?"应用自动响铃已关闭。保存起床时间后可立即前往时钟核对并保存下一次闹钟；「已发送」不代表已经保存。其他日期请自行在时钟核对，或等日期临近。关闭或改期也需在手机时钟操作。":
+            (!PlannerStore.hasExplicitClockChoice(a)?"目前沿用旧版应用响铃；下次主动修改时请明确选择响铃方式。":"")+
             "有课时由应用自动响铃，补课和考试也算。固定时间晚于首堂课时跳过。响铃最多 3 分钟，点通知关闭。");
         List<Planner.Signal> upcoming=new ArrayList<>();
         for(Planner.Signal s:plan.notifications)if(s.at>now)upcoming.add(s);
@@ -1350,28 +1353,64 @@ final class NativeScreen {
         manualList();
         hint("AHNU-class 使用北京时间。若已在手机日历设置提醒，可以只保留一处，避免重复通知。");
     }
-    private TextView systemClockAction(long at,String directLabel,String alarmLabel){
+    private TextView systemClockAction(long at,String directLabel,String alarmLabel,boolean wake){
         long now=System.currentTimeMillis();ZoneId zone=ZoneId.systemDefault();
         boolean direct=Planner.nextClockOccurrence(at,now,zone);
-        return button(SystemAlarm.actionCaption(at,now,zone,directLabel),14,accent,soft,
-            ()->{if(direct)SystemAlarm.confirm(a,at,alarmLabel);else SystemAlarm.open(a);});
+        return button(SystemAlarm.actionCaption(at,now,zone,directLabel),14,accent,soft,()->{
+            if(direct){
+                if(wake)SystemAlarm.confirmWake(a,at,alarmLabel);else SystemAlarm.confirm(a,at,alarmLabel);
+            }else SystemAlarm.open(a);
+        });
+    }
+    private Planner.Signal nextWake(int part,long now){
+        for(Planner.Signal s:plan.wakes)if(s.at>now&&s.entry.part()==part)return s;
+        return null;
+    }
+    private void offerWake(Planner.Signal signal){
+        if(signal==null){
+            say("暂无未来符合条件的课；系统时钟模式下应用不响铃");
+            return;
+        }
+        SystemAlarm.confirmWake(a,signal.at,signal.label()+" · "+signal.entry.item.title);
+    }
+    private void offerNativeWakes(){
+        long now=System.currentTimeMillis();
+        Planner.Signal morning=nextWake(1,now),afternoon=nextWake(2,now);
+        if(morning==null||afternoon==null){offerWake(morning==null?afternoon:morning);return;}
+        Planner.Signal[] choices={morning,afternoon};
+        String[] labels={morning.label()+" · "+stamp(morning.at),afternoon.label()+" · "+stamp(afternoon.at)};
+        new AlertDialog.Builder(a).setTitle("应用响铃已关闭，先设置哪一次？")
+            .setItems(labels,(d,i)->offerWake(choices[i]))
+            .setNegativeButton("稍后",(d,w)->say("应用自动响铃仍关闭；可从响铃方式中切回"))
+            .setOnCancelListener(d->say("应用自动响铃仍关闭；可从响铃方式中切回")).show();
     }
     private String wakeLabel(String s){return s.equals("off")?"关闭":s.contains(":")?"固定 "+s:PlanEditor.lead(Integer.parseInt(s));}
+    void offerAppWakeMode(){offerAppWakeMode(null);}
+    private void offerAppWakeMode(Runnable afterChoice){
+        if(!PlannerStore.systemClock(a))return;
+        new AlertDialog.Builder(a).setTitle("切回应用自动响铃？")
+            .setMessage("手机时钟中的闹钟不会由 AHNU-class 删除。请先核对并关闭可能重复的系统闹钟，再开启应用自动响铃。")
+            .setNegativeButton("取消",null)
+            .setNeutralButton("打开时钟核对",(d,w)->SystemAlarm.open(a))
+            .setPositiveButton("已核对，切换",(d,w)->{
+                PlannerStore.systemClock(a,false);
+                if(afterChoice!=null)afterChoice.run();
+                else{redraw();if(wakeRequested())a.checkAlerts(true);}
+            }).show();
+    }
     private void chooseClock(Runnable afterChoice){
         boolean system=PlannerStore.systemClock(a);
-        int index=PlannerStore.hasClockChoice(a)?(system?0:1):-1;
+        // Keep legacy schedules working until the student actively chooses a mode.
+        int index=PlannerStore.hasExplicitClockChoice(a)?(system?0:1):-1;
         new AlertDialog.Builder(a).setTitle("起床闹钟的响铃方式")
             .setSingleChoiceItems(new String[]{"系统时钟 · 每次前往手机时钟确认","应用自动响铃 · 随课表排期"},index,(d,i)->{
                 d.dismiss();
-                if(index==i)return;
-                PlannerStore.systemClock(a,i==0);
+                if(system&&i==1){offerAppWakeMode(afterChoice);return;}
+                if(index!=i)PlannerStore.systemClock(a,i==0);
                 if(afterChoice!=null){afterChoice.run();return;}
                 redraw();
-                if(i==0)say("应用响铃已停用，请点选下次闹钟并在手机时钟中确认");
-                else if(system){
-                    say("请在系统时钟中核对旧闹钟，避免重复响铃");
-                    if(wakeRequested())a.checkAlerts(true);
-                }
+                if(i==0)offerNativeWakes();
+                else if(wakeRequested())a.checkAlerts(true);
             }).setNegativeButton("取消",null).show();
     }
     private void wakePicker(boolean am,String mode){
@@ -1398,13 +1437,13 @@ final class NativeScreen {
         }).setNegativeButton("取消",null).show();
     }
     private void setWake(boolean am,String mode){
-        if(!mode.equals("off")&&!PlannerStore.hasClockChoice(a)){
+        if(!mode.equals("off")&&!PlannerStore.hasExplicitClockChoice(a)){
             chooseClock(()->setWake(am,mode));return;
         }
         PlannerStore.wake(a,am,mode);redraw();
         if(PlannerStore.systemClock(a)){
             if(mode.equals("off"))say("已关闭建议。已设置的系统闹钟需在手机时钟中关闭。");
-            else say("请选择下次建议时间，在手机时钟中确认闹钟");
+            else offerWake(nextWake(am?1:2,System.currentTimeMillis()));
         }else if(!mode.equals("off"))a.checkAlerts(true);
     }
 }

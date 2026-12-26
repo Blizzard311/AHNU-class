@@ -47,6 +47,7 @@ final class PlannerStore {
     }
     static void before(Context c,int minutes){file(c).edit().putInt("before",minutes).apply();Alerts.refresh(c);}
     static boolean systemClock(Context c){return file(c).getBoolean("systemClock",false);}
+    static boolean hasExplicitClockChoice(Context c){return file(c).contains("systemClock");}
     static boolean hasClockChoice(Context c){
         SharedPreferences f=file(c);
         // Preserve automatic wake-ups already enabled before the clock picker existed.
@@ -57,6 +58,19 @@ final class PlannerStore {
         file(c).edit().putBoolean("systemClock",useSystem).apply();
         if(useSystem)c.stopService(new Intent(c,WakeService.class));
         Alerts.refresh(c);
+    }
+    // The Clock app has no portable save result. Remember only that a request
+    // for this instant was launched, never that an alarm was created or enabled.
+    static boolean clockRequestWasSent(Context c,long at){
+        return file(c).getStringSet("clockRequests",Collections.emptySet()).contains(Long.toString(at));
+    }
+    static void clockRequestSent(Context c,long at,long now){
+        Set<String> recent=new HashSet<>(file(c).getStringSet("clockRequests",Collections.emptySet()));
+        recent.removeIf(value->{
+            try{return Long.parseLong(value)<=now;}catch(NumberFormatException invalid){return true;}
+        });
+        recent.add(Long.toString(at));
+        file(c).edit().putStringSet("clockRequests",recent).apply();
     }
     static void wake(Context c,boolean morning,String value){
         file(c).edit().putString(morning?"morning":"afternoon",value).apply();Alerts.refresh(c);
