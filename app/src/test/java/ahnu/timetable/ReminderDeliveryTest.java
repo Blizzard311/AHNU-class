@@ -127,5 +127,7 @@ public class ReminderDeliveryTest {
         assertTrue(SystemAlarm.actionCaption(at,at-7200000,zone,"另设系统闹钟").startsWith("另设系统闹钟"));
         assertTrue(SystemAlarm.actionCaption(at,at-90000000,zone,"另设系统闹钟").startsWith("打开时钟手动核对"));
         assertTrue(SystemAlarm.actionCaption(at,at-90000000,zone,"另设系统闹钟").endsWith("09:00"));
+        assertTrue(SystemAlarm.actionDiagnostic(app,true).contains("SET_ALARM"));
+        assertTrue(SystemAlarm.actionDiagnostic(app,false).contains("SHOW_ALARMS"));
     }
 }

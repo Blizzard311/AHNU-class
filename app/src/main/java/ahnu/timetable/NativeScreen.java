@@ -1330,10 +1330,10 @@ final class NativeScreen {
             String next=am?"跟随上午第一堂课":"跟随下午第一堂课";
             Planner.Signal target=null;
             if(!"off".equals(mode)){
-                next=!system&&(!ring||!exact)?"未授权，暂不响铃":"暂无符合条件的课";
+                next=!system&&(!ring||!exact)?"未授权，暂不响铃":"暂无未来符合条件的课，请先导入课表或添加补课/考试";
                 if(system||ring&&exact){
                     target=nextWake(part,now);
-                    if(target!=null)next=(system?(PlannerStore.clockRequestWasSent(a,target.at)?"已发送 · 请核对 ":"建议 "):"下次 ")
+                    if(target!=null)next=(system?(PlannerStore.clockRequestWasSent(a,target.at)?"已发送创建请求 · 待核对 ":"建议 "):"下次 ")
                         +stamp(target.at)+"  ·  "+target.entry.item.title;
                 }
             }
@@ -1372,10 +1372,11 @@ final class NativeScreen {
     private TextView systemClockAction(long at,String directLabel,String alarmLabel,boolean wake){
         long now=System.currentTimeMillis();ZoneId zone=ZoneId.systemDefault();
         boolean direct=Planner.nextClockOccurrence(at,now,zone);
-        return button(SystemAlarm.actionCaption(at,now,zone,directLabel),14,accent,soft,()->{
+        String label=direct&&PlannerStore.clockRequestWasSent(a,at)?"核对或重试系统闹钟":directLabel;
+        return button(SystemAlarm.actionCaption(at,now,zone,label),14,accent,soft,()->{
             if(direct){
                 if(wake)SystemAlarm.confirmWake(a,at,alarmLabel);else SystemAlarm.confirm(a,at,alarmLabel);
-            }else SystemAlarm.open(a);
+            }else SystemAlarm.openForManual(a,at);
         });
     }
     private Planner.Signal nextWake(int part,long now){

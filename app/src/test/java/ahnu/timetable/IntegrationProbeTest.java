@@ -225,12 +225,20 @@ public class IntegrationProbeTest {
             assertFalse(request.hasExtra(AlarmClock.EXTRA_DAYS));
             assertFalse(request.getBooleanExtra(AlarmClock.EXTRA_SKIP_UI,true));
             assertTrue(PlannerStore.clockRequestWasSent(a,at)); // request, not proof of saved alarm
-            // Repeat action defaults to reviewing the Clock instead of sending a duplicate.
+            // A launch is not proof of saving. The student can check the Clock
+            // and explicitly retry the same request if no correct alarm exists.
             tap(a.ui.panel,"早起闹钟");select("提前 45 分钟");
-            assertEquals("打开时钟",((AlertDialog)ShadowDialog.getLatestDialog()).getButton(DialogInterface.BUTTON_POSITIVE).getText().toString());
-            answer(DialogInterface.BUTTON_POSITIVE);
+            assertEquals("确认没有，重试创建",((AlertDialog)ShadowDialog.getLatestDialog()).getButton(DialogInterface.BUTTON_POSITIVE).getText().toString());
+            answer(DialogInterface.BUTTON_NEUTRAL);
             Intent open=shadowOf(a).getNextStartedActivity();
             assertNotNull(open);assertEquals(AlarmClock.ACTION_SHOW_ALARMS,open.getAction());
+            tap(a.ui.panel,"早起闹钟");select("提前 45 分钟");
+            answer(DialogInterface.BUTTON_POSITIVE);
+            Intent retry=shadowOf(a).getNextStartedActivity();
+            assertNotNull(retry);assertEquals(AlarmClock.ACTION_SET_ALARM,retry.getAction());
+            assertEquals(target.getHour(),retry.getIntExtra(AlarmClock.EXTRA_HOUR,-1));
+            assertEquals(target.getMinute(),retry.getIntExtra(AlarmClock.EXTRA_MINUTES,-1));
+            assertTrue(PlannerStore.systemClock(a));assertFalse(a.ui.wakeRequested());
             tap(a.ui.panel,"响铃方式");select("应用自动响铃 · 随课表排期");
             answer(DialogInterface.BUTTON_NEGATIVE);
             assertTrue(PlannerStore.systemClock(a));
