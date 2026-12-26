@@ -174,13 +174,15 @@ public class IntegrationProbeTest {
             assertFalse(PlannerStore.hasClockChoice(a));
             assertEquals("off",PlannerStore.settings(a).morning);
             tap(panel,"早起闹钟");select("提前 45 分钟");
-            select("系统时钟 · 每次前往手机时钟确认");
-            flush(a);
+            select("系统时钟 · 去时钟确认保存");
+            assertEquals("打开时钟手动设置",((AlertDialog)ShadowDialog.getLatestDialog()).getButton(DialogInterface.BUTTON_POSITIVE).getText().toString());
+            answer(DialogInterface.BUTTON_NEGATIVE);flush(a);
             assertEquals("45",PlannerStore.settings(a).morning);
             assertTrue(PlannerStore.systemClock(a));
             assertFalse(a.ui.wakeRequested());
             assertNotNull(find(panel,"打开时钟"));
-            tap(panel,"午休闹钟");select("提前 30 分钟");flush(a);
+            tap(panel,"午休闹钟");select("提前 30 分钟");
+            answer(DialogInterface.BUTTON_NEGATIVE);flush(a);
             assertEquals("30",PlannerStore.settings(a).afternoon);
             assertFalse(a.ui.wakeRequested());
         }
@@ -203,10 +205,10 @@ public class IntegrationProbeTest {
             allowNotifications(a);
             long at=nextMorningAlarm(a,0);
             tap(a.ui.panel,"提醒与闹钟");tap(a.ui.panel,"早起闹钟");select("提前 45 分钟");
-            select("系统时钟 · 每次前往手机时钟确认");
+            select("系统时钟 · 去时钟确认保存");
             assertTrue(PlannerStore.systemClock(a));
             assertEquals("45",PlannerStore.settings(a).morning);
-            assertEquals("前往时钟",((AlertDialog)ShadowDialog.getLatestDialog()).getButton(DialogInterface.BUTTON_POSITIVE).getText().toString());
+            assertEquals("前往时钟创建",((AlertDialog)ShadowDialog.getLatestDialog()).getButton(DialogInterface.BUTTON_POSITIVE).getText().toString());
             answer(DialogInterface.BUTTON_NEGATIVE);flush(a);
             assertNull(shadowOf(a).getNextStartedActivity());
             assertFalse(PlannerStore.clockRequestWasSent(a,at));
@@ -239,10 +241,10 @@ public class IntegrationProbeTest {
             assertEquals(target.getHour(),retry.getIntExtra(AlarmClock.EXTRA_HOUR,-1));
             assertEquals(target.getMinute(),retry.getIntExtra(AlarmClock.EXTRA_MINUTES,-1));
             assertTrue(PlannerStore.systemClock(a));assertFalse(a.ui.wakeRequested());
-            tap(a.ui.panel,"响铃方式");select("应用自动响铃 · 随课表排期");
+            tap(a.ui.panel,"响铃方式");select("应用自动响铃 · 不写入手机时钟");
             answer(DialogInterface.BUTTON_NEGATIVE);
             assertTrue(PlannerStore.systemClock(a));
-            tap(a.ui.panel,"响铃方式");select("应用自动响铃 · 随课表排期");
+            tap(a.ui.panel,"响铃方式");select("应用自动响铃 · 不写入手机时钟");
             answer(DialogInterface.BUTTON_POSITIVE);
             assertFalse(PlannerStore.systemClock(a));
             assertEquals("45",PlannerStore.settings(a).morning);
@@ -253,8 +255,8 @@ public class IntegrationProbeTest {
             MainActivity a=ctrl.get();flush(a);
             long at=nextMorningAlarm(a,3);
             tap(a.ui.panel,"提醒与闹钟");tap(a.ui.panel,"早起闹钟");select("提前 45 分钟");
-            select("系统时钟 · 每次前往手机时钟确认");
-            assertEquals("打开时钟",((AlertDialog)ShadowDialog.getLatestDialog()).getButton(DialogInterface.BUTTON_POSITIVE).getText().toString());
+            select("系统时钟 · 去时钟确认保存");
+            assertEquals("打开时钟，手动选日期",((AlertDialog)ShadowDialog.getLatestDialog()).getButton(DialogInterface.BUTTON_POSITIVE).getText().toString());
             answer(DialogInterface.BUTTON_POSITIVE);
             Intent open=shadowOf(a).getNextStartedActivity();
             assertNotNull(open);assertEquals(AlarmClock.ACTION_SHOW_ALARMS,open.getAction());
@@ -271,7 +273,7 @@ public class IntegrationProbeTest {
             assertNull(a.getPackageManager().resolveActivity(new Intent(AlarmClock.ACTION_SET_ALARM),0));
             long at=nextMorningAlarm(a,0);
             tap(a.ui.panel,"提醒与闹钟");tap(a.ui.panel,"早起闹钟");select("提前 45 分钟");
-            select("系统时钟 · 每次前往手机时钟确认");
+            select("系统时钟 · 去时钟确认保存");
             answer(DialogInterface.BUTTON_POSITIVE);
             AlertDialog failure=(AlertDialog)ShadowDialog.getLatestDialog();
             assertEquals("切回应用响铃",failure.getButton(DialogInterface.BUTTON_NEUTRAL).getText().toString());
@@ -302,7 +304,7 @@ public class IntegrationProbeTest {
             assertEquals("30",PlannerStore.settings(a).morning);
             assertTrue(a.ui.wakeRequested());
             tap(a.ui.panel,"早起闹钟");select("提前 45 分钟");
-            select("系统时钟 · 每次前往手机时钟确认");
+            select("系统时钟 · 去时钟确认保存");
             answer(DialogInterface.BUTTON_NEGATIVE);
             assertTrue(PlannerStore.hasExplicitClockChoice(a));
             assertTrue(PlannerStore.systemClock(a));

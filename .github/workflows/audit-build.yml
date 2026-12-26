@@ -54,7 +54,7 @@ jobs:
           assert counts['tests']>0 and not counts['failures'] and not counts['errors']
           PY
       - name: Seal unsigned APK and installed official build tools for local signing
-        if: github.event_name == 'push' && github.event.head_commit.message == 'Seal unsigned AHNU-class 0.6.5 with explicit Clock retry diagnostics 20261226'
+        if: github.event_name == 'push' && github.event.head_commit.message == 'Seal unsigned AHNU-class 0.6.5 with simplified Clock flow 20261226'
         shell: bash
         run: |
           set -euo pipefail
@@ -117,7 +117,7 @@ jobs:
             -keyopt rsa_padding_mode:oaep -keyopt rsa_oaep_md:sha256
           sha256sum "$RUNNER_TEMP/ahnu-unsigned-delivery/ahnu-unsigned-0.6.5.zip.p7m"
       - name: Upload encrypted bytes only
-        if: github.event_name == 'push' && github.event.head_commit.message == 'Seal unsigned AHNU-class 0.6.5 with explicit Clock retry diagnostics 20261226'
+        if: github.event_name == 'push' && github.event.head_commit.message == 'Seal unsigned AHNU-class 0.6.5 with simplified Clock flow 20261226'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: AHNU-class-0.6.5-local-signing-encrypted

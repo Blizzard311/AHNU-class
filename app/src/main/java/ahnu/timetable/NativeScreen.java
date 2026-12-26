@@ -1344,7 +1344,7 @@ final class NativeScreen {
             }
         }
         hint(!chosen?"首次开启请选择系统时钟或应用自动响铃。系统时钟需逐次确认，应用响铃会随课表自动调整。":
-            system?"应用自动响铃已关闭。保存起床时间后可立即前往时钟核对并保存下一次闹钟；「已发送」不代表已经保存。其他日期请自行在时钟核对，或等日期临近。关闭或改期也需在手机时钟操作。":
+            system?"按课表给出下次时间。选好起床时间后去手机时钟保存；「已发送」仍要核对是否已保存。应用自身不会响铃，改期或关闭请在时钟操作。":
             (!PlannerStore.hasExplicitClockChoice(a)?"目前沿用旧版应用响铃；下次主动修改时请明确选择响铃方式。":"")+
             "有课时由应用自动响铃，补课和考试也算。固定时间晚于首堂课时跳过。响铃最多 3 分钟，点通知关闭。");
         List<Planner.Signal> upcoming=new ArrayList<>();
@@ -1385,12 +1385,18 @@ final class NativeScreen {
     }
     private void offerWake(Planner.Signal signal){
         if(signal==null){
-            say("暂无未来符合条件的课；系统时钟模式下应用不响铃");
+            new AlertDialog.Builder(a).setTitle("还没有下一次上课时间")
+                .setMessage("先导入课表，或添加未来补课、考试，再按课表创建起床闹钟。也可以现在打开手机时钟手动设置。")
+                .setPositiveButton("打开时钟手动设置",(d,w)->SystemAlarm.open(a))
+                .setNegativeButton("稍后",null).show();
             return;
         }
         SystemAlarm.confirmWake(a,signal.at,signal.label()+" · "+signal.entry.item.title);
     }
     private void offerNativeWakes(){
+        if("off".equals(preferences.morning)&&"off".equals(preferences.afternoon)){
+            say("已选系统时钟，请点早起或午休闹钟选择时间");return;
+        }
         long now=System.currentTimeMillis();
         Planner.Signal morning=nextWake(1,now),afternoon=nextWake(2,now);
         if(morning==null||afternoon==null){offerWake(morning==null?afternoon:morning);return;}
@@ -1420,7 +1426,7 @@ final class NativeScreen {
         // Keep legacy schedules working until the student actively chooses a mode.
         int index=PlannerStore.hasExplicitClockChoice(a)?(system?0:1):-1;
         new AlertDialog.Builder(a).setTitle("起床闹钟的响铃方式")
-            .setSingleChoiceItems(new String[]{"系统时钟 · 每次前往手机时钟确认","应用自动响铃 · 随课表排期"},index,(d,i)->{
+            .setSingleChoiceItems(new String[]{"系统时钟 · 去时钟确认保存","应用自动响铃 · 不写入手机时钟"},index,(d,i)->{
                 d.dismiss();
                 if(system&&i==1){offerAppWakeMode(afterChoice);return;}
                 if(index!=i)PlannerStore.systemClock(a,i==0);
@@ -1437,7 +1443,8 @@ final class NativeScreen {
             String v=values[i];labels[i]=v.equals("fixed")?"固定时刻…":v.equals("custom")?"自定义提前分钟…":wakeLabel(v);
             if(v.equals(mode)||mode.contains(":")&&v.equals("fixed"))chosen=i;
         }
-        new AlertDialog.Builder(a).setTitle(am?"早起闹钟":"午休闹钟").setSingleChoiceItems(labels,chosen,(d,w)->{
+        new AlertDialog.Builder(a).setTitle((am?"早起闹钟":"午休闹钟")+
+            (PlannerStore.hasExplicitClockChoice(a)?PlannerStore.systemClock(a)?"（系统时钟）":"（应用响铃）":"")).setSingleChoiceItems(labels,chosen,(d,w)->{
             d.dismiss();
             if(values[w].equals("fixed")){
                 LocalTime t=mode.contains(":")?LocalTime.parse(mode):LocalTime.of(am?7:13,30);
