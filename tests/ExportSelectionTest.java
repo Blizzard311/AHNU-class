@@ -21,10 +21,21 @@ public final class ExportSelectionTest {
         ExportSelection.keep(previous,next,enabled,skipped);
         check(enabled.equals(Set.of("12345678","12345680")));
         check(skipped.equals(Set.of(skippedKey)));
+        Schedule extended=Schedule.parse(one.replace("已安排课时(2)","已安排课时(4)")
+            .replace("第一节 ","第一节~第二节 ")+"\n"+two+"\n"+three,monday);
+        check(next.rows.get(0).id.equals(extended.rows.get(0).id));
+        String legacy=skippedKey+"-1";
+        check(ExportSelection.migrate(Set.of(legacy,skippedKey)).equals(Set.of(skippedKey)));
+        skipped.add(legacy);
+        ExportSelection.keep(next,extended,enabled,skipped);
+        check(skipped.equals(Set.of(skippedKey)));
+        check(ExportSelection.key(extended.rows.stream().filter(r->r.course.code.equals("12345678")&&r.lesson.week==1).findFirst().orElseThrow()).equals(skippedKey));
+        ExportSelection.keep(extended,next,enabled,skipped);
+        check(skipped.equals(Set.of(skippedKey)));
         enabled.clear();ExportSelection.keep(next,next,enabled,skipped);
         check(enabled.isEmpty()&&skipped.contains(skippedKey));
         ExportSelection.keep(next,Schedule.parse(two,monday.plusWeeks(12)),enabled,skipped);
         check(enabled.equals(Set.of("12345679"))&&skipped.isEmpty());
-        System.out.println("Same-term export selection checks passed: 4");
+        System.out.println("Same-term export selection checks passed: 9");
     }
 }

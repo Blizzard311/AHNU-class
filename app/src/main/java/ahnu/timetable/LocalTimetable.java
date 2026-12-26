@@ -10,7 +10,7 @@ import ahnu.timetable.AhnuCourseParser.Lesson;
 /** A versioned copy of parsed fields only. Never serialize HTML, class lists or identity headers. */
 public final class LocalTimetable {
     private LocalTimetable(){}
-    private static final int FORMAT=0x4b580001;
+    private static final int LEGACY=0x4b580001, FORMAT=0x4b580002;
     private static final int MAX_BYTES=8*1024*1024;
     private static final String INVALID="本机课表无法读取，请重新导入";
     private static void require(boolean ok) throws IOException {
@@ -25,7 +25,7 @@ public final class LocalTimetable {
             out.writeLong(s.monday.toEpochDay());
             out.writeInt(s.courses.size());
             for(Course c:s.courses){
-                require(c.online==c.lessons.isEmpty());
+                require(!c.online||c.lessons.isEmpty());
                 out.writeUTF(c.title);out.writeUTF(c.code);
                 out.writeInt(c.totalHours);out.writeInt(c.scheduledHours);out.writeInt(c.segments);
                 out.writeBoolean(c.exempt);out.writeBoolean(c.retake);out.writeBoolean(c.online);
@@ -52,7 +52,7 @@ public final class LocalTimetable {
             require(b.length>16&&b.length<=MAX_BYTES);
             CRC32 crc=new CRC32();crc.update(b,0,b.length-4);
             DataInputStream in=new DataInputStream(new ByteArrayInputStream(b));
-            require(in.readInt()==FORMAT);
+            int format=in.readInt();require(format==LEGACY||format==FORMAT);
             LocalDate original=LocalDate.ofEpochDay(in.readLong());
             LocalDate monday=rebase==null?original:rebase;
             require(monday.getDayOfWeek()==DayOfWeek.MONDAY&&monday.getYear()>=2000&&monday.getYear()<=2100);
@@ -67,11 +67,15 @@ public final class LocalTimetable {
                 int count=in.readInt(),sum=0;
                 // 0.6.0 could save an empty, non-online course after parity filtering.
                 // Recover only that shape. The enclosing checksum must still match.
-                if(count==0&&!online&&hours==0&&segments>0&&total>=0){
+                if(format==LEGACY&&count==0&&!online&&hours==0&&segments>0&&total>=0){
                     s.warnings.add(title+" · 旧版排课没有匹配的教学周，已跳过，请重新读取课表。");
                     continue;
                 }
-                require(count>=0&&count<=53*7*13&&online==(count==0));
+                require(count>=0&&count<=53*7*13&&(format==LEGACY?online==(count==0):!online||count==0));
+                // V1 guessed "online" from an empty course. The actual mode was never
+                // saved, so keep the course but mark its delivery status unknown.
+                if(format==LEGACY)online=false;
+                else if(count==0)require(segments==0);
                 List<Lesson> lessons=new ArrayList<>();
                 for(int j=0;j<count;j++){
                     int w=in.readUnsignedByte(),day=in.readUnsignedByte(),first=in.readUnsignedByte(),last=in.readUnsignedByte();

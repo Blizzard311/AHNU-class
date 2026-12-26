@@ -42,7 +42,7 @@ public final class ImportTest {
             verify(sample,"周老师");
             verify(sample.replace("周老师","周一凡"),"周一凡");
             verify(sample.replace("校区 教学楼","校区教学楼").replace(" 周老师;"," 周老师(123456);"),"周老师");
-            String web="时代音画\n93000111公共选修\n总课时(16)已安排课时(0)\n授课教师：周老师\n";
+            String web="时代音画\n93000111网络课程\n总课时(16)已安排课时(0)\n授课教师：周老师\n";
             String another="创新思维训练\n93000112公共选修\n总课时(18)\n授课教师：示例教师\n";
             Schedule only=Schedule.parse(web+another,FIRST);
             check(only.scheduledCount()==0&&only.courses.size()==2&&only.rows.isEmpty()&&only.warnings.isEmpty());
@@ -50,7 +50,12 @@ public final class ImportTest {
             String retake=sample.replace("90111082","98118084").replace("示例物流课","微积分\n重修");
             Schedule mix=Schedule.parse(web+another+sample+"\n"+repeat+"\n"+retake,FIRST);
             check(mix.courses.size()==5&&mix.scheduledCount()==2&&mix.rows.size()==54);
-            check(mix.courses.get(0).online&&mix.courses.get(1).online&&!mix.courses.get(2).online);
+            check(mix.courses.get(0).online&&!mix.courses.get(1).online&&!mix.courses.get(2).online);
+            check(mix.courses.get(0).unscheduled()&&mix.courses.get(1).unscheduled());
+            check(!mix.courses.get(0).selectable()&&!mix.courses.get(1).selectable());
+            check(Schedule.parse(another.replace("公共选修","公共选修\n授课方式：线上教学"),FIRST).courses.get(0).online);
+            check(!Schedule.parse(another.replace("公共选修","公共选修\n授课方式：线下"),FIRST).courses.get(0).online);
+            check(!Schedule.parse(another.replace("创新思维训练","网络课程设计"),FIRST).courses.get(0).online);
             check(mix.courses.get(3).title.equals("高等数学B(I)")&&mix.courses.get(3).exempt&&mix.courses.get(3).retake);
             check(!mix.courses.get(4).exempt&&mix.courses.get(4).retake);
             check(Schedule.parse(sample.replace("已安排课时(36)",""),FIRST).rows.size()==18);
