@@ -1,17 +1,23 @@
 package ahnu.timetable;
 
-import android.app.AlertDialog;
+import android.app.*;
 import android.content.*;
 import android.content.pm.PackageManager;
+import android.graphics.Typeface;
 import android.provider.AlarmClock;
-import android.widget.Toast;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewTreeObserver;
+import android.widget.*;
 import java.time.*;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 
-/** Hand a single, explicitly selected occurrence to the user's Clock app. */
+/** Explicit one-off handoff only. Android's alarm intent cannot encode a one-off date. */
 final class SystemAlarm {
     private SystemAlarm(){}
+    private static final DateTimeFormatter TIME=DateTimeFormatter.ofPattern("HH:mm",Locale.CHINA);
+    private static final DateTimeFormatter DAY=DateTimeFormatter.ofPattern("M 月 d 日  E",Locale.CHINA);
     static Intent request(long at,long now,ZoneId zone,String label){
         if(!Planner.nextClockOccurrence(at,now,zone))return null;
         LocalTime time=Instant.ofEpochMilli(at).atZone(zone).toLocalTime();
@@ -19,14 +25,6 @@ final class SystemAlarm {
             .putExtra(AlarmClock.EXTRA_HOUR,time.getHour()).putExtra(AlarmClock.EXTRA_MINUTES,time.getMinute())
             .putExtra(AlarmClock.EXTRA_MESSAGE,label).putExtra(AlarmClock.EXTRA_VIBRATE,true)
             .putExtra(AlarmClock.EXTRA_SKIP_UI,false);
-    }
-    static void open(Context c){
-        try{c.startActivity(new Intent(AlarmClock.ACTION_SHOW_ALARMS));}
-        catch(ActivityNotFoundException|SecurityException e){say(c,"请打开手机自带的「时钟」查看闹钟");}
-    }
-    static void openForManual(Context c,long at){
-        say(c,"仅打开时钟，请手动选择 "+localWhen(at,ZoneId.systemDefault())+" 并保存。");
-        open(c);
     }
     private static String localWhen(long at,ZoneId zone){
         return Instant.ofEpochMilli(at).atZone(zone).format(DateTimeFormatter.ofPattern("M 月 d 日 HH:mm",Locale.CHINA));
@@ -40,63 +38,189 @@ final class SystemAlarm {
         try{
             detected=c.getPackageManager().resolveActivity(new Intent(action),PackageManager.MATCH_DEFAULT_ONLY)!=null;
         }catch(RuntimeException ignored){}
-        return (create?"创建请求":"仅打开时钟")+" · "+(detected?"已找到时钟应用":"未探测到时钟应用");
+        if(create)return detected?"将尝试在时钟里填好时间":"若时间没有自动填好，请手动添加";
+        return detected?"仅打开时钟，需手动添加":"仅打开时钟。若未跳转，请从桌面进入";
     }
-    static void confirm(MainActivity a,long at,String label){confirm(a,at,label,false);}
-    static void confirmWake(MainActivity a,long at,String label){confirm(a,at,label,true);}
-    private static String wakeStatus(boolean wake){
-        return wake?"\n应用自身不会响铃。":"";
+    static AlarmManager.AlarmClockInfo next(Context c){
+        try{return c.getSystemService(AlarmManager.class).getNextAlarmClock();}
+        catch(SecurityException ignored){return null;}
     }
-    private static void notSent(MainActivity a,boolean wake){
-        if(wake)say(a,"未发送本次系统时钟请求；应用自动响铃仍关闭，可在响铃方式中切回");
+    static String day(ZonedDateTime target){
+        LocalDate date=target.toLocalDate(),today=LocalDate.now(target.getZone());
+        String relative=date.equals(today)?"今天  ":date.equals(today.plusDays(1))?"明天  ":"";
+        return relative+DAY.format(target);
     }
-    private static void send(MainActivity a,long at,ZoneId zone,String label,boolean wake){
-        long now=System.currentTimeMillis();
-        Intent intent=request(at,now,ZoneId.systemDefault(),label);
-        if(intent==null||!zone.equals(ZoneId.systemDefault())||wake&&!PlannerStore.systemClock(a)){
-            say(a,"时间或响铃方式已变化，请重新核对"+(wake&&PlannerStore.systemClock(a)?"；应用自动响铃仍关闭":""));return;
+    static void open(MainActivity a,View source){
+        ClockLauncher launcher=new ClockLauncher(a);
+        if(!launcher.open(false)){
+            unavailable(a);return;
         }
-        try{
-            a.startActivity(intent);
-            PlannerStore.clockRequestSent(a,at,now);
-            say(a,"创建请求已发出，请在时钟核对日期、启用状态并保存。");
-        }catch(ActivityNotFoundException|SecurityException e){
-            AlertDialog.Builder unavailable=new AlertDialog.Builder(a).setTitle("无法直接打开系统闹钟")
-                .setMessage("创建请求没有发出。请打开时钟手动添加 "+localWhen(at,zone)+" 并保存。"+wakeStatus(wake))
-                .setPositiveButton("打开时钟",(d,w)->open(a)).setNegativeButton("取消",null);
-            if(wake)unavailable.setNeutralButton("切回应用响铃",(d,w)->a.ui.offerAppWakeMode());
-            unavailable.show();
-        }
+        // A few vendor activities accept SHOW_ALARMS but immediately finish.
+        source.postDelayed(()->{
+            if(!source.isAttachedToWindow()||a.isFinishing()||a.isDestroyed()||!a.hasWindowFocus())return;
+            new AlertDialog.Builder(a).setTitle("没有打开时钟？")
+                .setMessage("可以尝试从手机的时钟应用入口打开，再选择「闹钟」。")
+                .setNegativeButton("关闭",null).setPositiveButton("直接打开",(d,w)->{
+                    if(!launcher.open(true))unavailable(a);
+                }).show();
+        },1800);
     }
-    private static void confirm(MainActivity a,long at,String label,boolean wake){
+    private static void unavailable(MainActivity a){
+        new AlertDialog.Builder(a).setTitle("请从桌面打开时钟")
+            .setMessage("手机没有提供可用的时钟入口。请检查自带时钟是否已启用，或在桌面打开「时钟 → 闹钟」。")
+            .setPositiveButton("知道了",null).show();
+    }
+    static void pick(MainActivity a){
+        pick(a,null,LocalTime.of(7,0),"AHNU-class");
+    }
+    private static void pick(MainActivity a,LocalDate day,LocalTime initial,String label){
         ZoneId zone=ZoneId.systemDefault();
-        String when=localWhen(at,zone);
-        if(!Planner.nextClockOccurrence(at,System.currentTimeMillis(),zone)){
-            AlertDialog.Builder date=new AlertDialog.Builder(a).setTitle("这个日期需手动设置")
-                .setMessage("手机当地时间："+when+"\n\n暂不能直接创建这一天的闹钟。请打开手机时钟，手动选日期并保存。\n"+actionDiagnostic(a,false)+wakeStatus(wake))
-                .setPositiveButton("打开时钟，手动选日期",(d,w)->openForManual(a,at)).setNegativeButton("取消",(d,w)->notSent(a,wake))
-                .setOnCancelListener(d->notSent(a,wake));
-            if(wake)date.setNeutralButton("切回应用响铃",(d,w)->a.ui.offerAppWakeMode());
-            date.show();
-            return;
+        TimePickerDialog picker=new TimePickerDialog(a,(v,h,m)->{
+            if(!zone.equals(ZoneId.systemDefault())){say(a,"手机时区已变化，请重新选择时间");return;}
+            LocalTime time=LocalTime.of(h,m);
+            ZonedDateTime now=ZonedDateTime.now(zone);
+            LocalDate date=day==null?now.toLocalDate():day;
+            LocalDateTime target=date.atTime(time);
+            if(day==null&&!target.isAfter(now.toLocalDateTime()))target=target.plusDays(1);
+            if(zone.getRules().getValidOffsets(target).size()!=1){
+                say(a,"该时刻遇到夏令时切换，请在手机时钟中核对");return;
+            }
+            confirm(a,target.atZone(zone).toInstant().toEpochMilli(),label,day==null?Kind.FREE:Kind.EVENT);
+        },initial.getHour(),initial.getMinute(),true);
+        picker.setTitle(day==null?"一次性闹钟 · 手机当地时间":"更改 "+day.getMonthValue()+" 月 "+day.getDayOfMonth()+" 日的闹钟");
+        picker.show();
+    }
+    private static TextView line(MainActivity a,String value,int size,int color,boolean bold){
+        TextView t=new TextView(a);
+        t.setText(value);t.setTextColor(color);t.setTextSize(size);
+        t.setGravity(Gravity.CENTER);
+        if(bold)t.setTypeface(Typeface.DEFAULT_BOLD);
+        return t;
+    }
+    private enum Kind { FREE, EVENT, WAKE }
+    static void confirm(MainActivity a,long at,String label){
+        confirm(a,at,label,Kind.EVENT);
+    }
+    static void confirmWake(MainActivity a,long at,String label){
+        confirm(a,at,label,Kind.WAKE);
+    }
+    private static void confirm(MainActivity a,long at,String label,Kind kind){
+        ZoneId zone=ZoneId.systemDefault();
+        ZonedDateTime target=Instant.ofEpochMilli(at).atZone(zone);
+        long now=System.currentTimeMillis();
+        boolean expired=at<=now;
+        boolean wake=kind==Kind.WAKE;
+        boolean direct=Planner.nextClockOccurrence(at,now,zone);
+        boolean retry=direct&&PlannerStore.clockRequestWasSent(a,at);
+        String info=expired?"这个时间已过，请重新选时间。":
+            retry?"之前尝试过设置这个时间。请先查看时钟，确认没有相同闹钟后再试。":
+            direct?"请在时钟里核对时间，确认闹钟已开启并保存。":
+                "请在时钟里手动选这一天，或临近当天再设，避免提前响铃。";
+        if(wake)info+="\n应用自动响铃已关闭。";
+        else if(a.ui.wakeRequested())info+="\n应用自动响铃仍开启，请留意重复闹钟。";
+        LinearLayout content=new LinearLayout(a);content.setOrientation(LinearLayout.VERTICAL);
+        int pad=Math.round(a.getResources().getDisplayMetrics().density*20);
+        content.setPadding(pad,pad/2,pad,pad/2);
+        content.addView(line(a,TIME.format(target),38,a.ui.accent,true));
+        content.addView(line(a,day(target)+" · 手机时间",14,a.ui.ink,true));
+        TextView item=line(a,label,15,a.ui.ink,false);
+        item.setPadding(0,pad/2,0,0);content.addView(item);
+        TextView status=line(a,info,14,a.ui.muted,false);
+        status.setPadding(0,pad/2,0,0);status.setGravity(Gravity.START);
+        content.addView(status);
+        TextView diagnostic=line(a,expired?"":actionDiagnostic(a,direct),12,a.ui.muted,false);
+        diagnostic.setPadding(0,pad/2,0,0);content.addView(diagnostic);
+        ScrollView viewport=new ScrollView(a);viewport.addView(content);
+        String title=retry?"核对或重试闹钟":direct?"设置系统闹钟":"核对闹钟时间";
+        String primary=expired?"重新选择":retry?"确认重试":direct?"前往时钟":"手动设置";
+        String secondary=expired?null:retry?"先核对":wake?"应用响铃":"改时间";
+        AlertDialog d=new AlertDialog.Builder(a).setTitle(title)
+            .setView(viewport).setPositiveButton(primary,null)
+            .setNeutralButton(secondary,null).setNegativeButton("取消",null).show();
+        Button send=d.getButton(DialogInterface.BUTTON_POSITIVE);
+        Button other=d.getButton(DialogInterface.BUTTON_NEUTRAL);
+        Runnable edit=()->{
+            d.dismiss();
+            pick(a,expired||kind==Kind.FREE?null:target.toLocalDate(),target.toLocalTime(),label);
+        };
+        ClockLauncher launcher=new ClockLauncher(a);
+        if(other!=null&&!expired)other.setOnClickListener(v->{
+            if(retry){
+                if(!launcher.open(true))status.setText("请从桌面进入「时钟 → 闹钟」，先核对是否已有这次闹钟。");
+                return;
+            }
+            if(wake){d.dismiss();a.ui.offerAppWakeMode();return;}
+            edit.run();
+        });
+        send.setOnClickListener(v->{
+            if(expired){edit.run();return;}
+            if(wake&&!PlannerStore.systemClock(a)){
+                d.dismiss();say(a,"响铃方式已变化，请重新核对");return;
+            }
+            long click=System.currentTimeMillis();
+            Intent intent=request(at,click,zone,label);
+            // A stale dialog must never send an alarm for a different occurrence.
+            if(!zone.equals(ZoneId.systemDefault())||at<=click||direct!=(intent!=null)
+                    ||direct&&!retry&&PlannerStore.clockRequestWasSent(a,at)){
+                d.dismiss();confirm(a,at,label,kind);return;
+            }
+            ClockLauncher.Result result=direct?launcher.send(intent):
+                launcher.open(false)?ClockLauncher.Result.OPENED:ClockLauncher.Result.UNAVAILABLE;
+            if(result==ClockLauncher.Result.REQUESTED){
+                PlannerStore.clockRequestSent(a,at,click);
+                a.ui.permissionsChanged();
+            }
+            diagnostic.setVisibility(View.GONE);
+            afterLaunch(a,d,status,target,wake,launcher,result);
+        });
+    }
+    // Keep the target on screen even if Android accepts the intent but never changes apps.
+    // A second tap opens the clock only. Creating another alarm needs explicit confirmation.
+    private static void afterLaunch(MainActivity a,AlertDialog d,TextView status,ZonedDateTime target,
+                                    boolean wake,ClockLauncher launcher,ClockLauncher.Result result){
+        long at=target.toInstant().toEpochMilli();
+        Button send=d.getButton(DialogInterface.BUTTON_POSITIVE);
+        Button other=d.getButton(DialogInterface.BUTTON_NEUTRAL);
+        d.setTitle("核对手机闹钟");
+        d.getButton(DialogInterface.BUTTON_NEGATIVE).setText("完成");
+        String instructions=result==ClockLauncher.Result.REQUESTED?
+            "请在时钟里核对并保存。若没有跳转或没看到新增闹钟，点「直接打开」后手动添加。":
+            result==ClockLauncher.Result.OPENED?"请在时钟中点「＋」，手动选择上面的日期和时间。":
+            "未能打开时钟。请从桌面进入「时钟 → 闹钟」，按上方时间手动添加。";
+        status.setText(instructions);
+        // Android exposes only the very next alarm, not the whole list or a creation receipt.
+        Runnable check=()->{
+            if(!d.isShowing()||a.isFinishing()||a.isDestroyed())return;
+            AlarmManager.AlarmClockInfo alarm=next(a);
+            boolean match=alarm!=null&&alarm.getTriggerTime()==at&&
+                (alarm.getShowIntent()==null||!a.getPackageName().equals(alarm.getShowIntent().getCreatorPackage()));
+            d.setTitle(match?"下次闹钟时间相符":"核对手机闹钟");
+            status.setText(match?"手机报告的下次闹钟与所选时间一致。请核对名称和重复设置，避免重复添加。":instructions);
+        };
+        ViewTreeObserver.OnWindowFocusChangeListener focus=gained->{if(gained)check.run();};
+        status.getViewTreeObserver().addOnWindowFocusChangeListener(focus);
+        status.postDelayed(check,1800);
+        d.setOnDismissListener(dialog->{
+            status.removeCallbacks(check);
+            if(status.getViewTreeObserver().isAlive())status.getViewTreeObserver().removeOnWindowFocusChangeListener(focus);
+        });
+        send.setText("直接打开");
+        send.setOnClickListener(button->{
+            boolean opened=launcher.open(true);
+            status.setText(opened?"请核对闹钟列表。若仍未跳转，请从桌面进入「时钟 → 闹钟」，确认没有这条记录后手动添加。":
+                "时钟入口不可用。请检查自带时钟是否启用，或从桌面打开时钟并手动添加。");
+        });
+        if(wake&&result==ClockLauncher.Result.UNAVAILABLE){
+            other.setText("应用响铃");
+            other.setOnClickListener(v->{d.dismiss();a.ui.offerAppWakeMode();});
+        }else{
+            other.setText("复制时间");
+            other.setOnClickListener(button->{
+                String when=target.toLocalDate()+" "+TIME.format(target);
+                a.getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("闹钟时间",when));
+                if(android.os.Build.VERSION.SDK_INT<33)say(a,"已复制闹钟时间");
+            });
         }
-        // Android Clock may create immediately or open an editor. A successful
-        // startActivity is only a handoff, never proof of a saved alarm.
-        if(PlannerStore.clockRequestWasSent(a,at)){
-            new AlertDialog.Builder(a).setTitle("已发送过请求，核对或重试")
-                .setMessage("手机当地时间："+when+"\n\n上次已发出请求，但不确定是否保存。先看时钟是否已有这次闹钟；确认没有才重试。"+wakeStatus(wake))
-                .setPositiveButton("确认没有，重试创建",(d,w)->send(a,at,zone,label,wake))
-                .setNeutralButton("先查看时钟",(d,w)->open(a))
-                .setNegativeButton("已有或稍后",(d,w)->{if(wake)say(a,"未再次发送，应用自动响铃仍关闭");}).show();
-            return;
-        }
-        AlertDialog.Builder request=new AlertDialog.Builder(a).setTitle("设置下一次系统闹钟")
-            .setMessage("手机当地时间："+when+"\n"+label+"\n\n前往时钟核对并保存这次闹钟。\n"+actionDiagnostic(a,true)+wakeStatus(wake))
-            .setNegativeButton("取消",(d,w)->notSent(a,wake))
-            .setPositiveButton(wake?"前往时钟创建":"前往时钟",(d,w)->send(a,at,zone,label,wake))
-            .setOnCancelListener(d->notSent(a,wake));
-        if(wake)request.setNeutralButton("切回应用响铃",(d,w)->a.ui.offerAppWakeMode());
-        request.show();
     }
     private static void say(Context c,String text){Toast.makeText(c,text,Toast.LENGTH_LONG).show();}
 }

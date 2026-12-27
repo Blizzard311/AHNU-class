@@ -59,7 +59,7 @@ final class PlanEditor {
     }
     private void update(){
         if(!bound){
-            dateButton.setText(date+"  周"+"一二三四五六日".charAt(date.getDayOfWeek().getValue()-1));
+            dateButton.setText(a.getString(R.string.event_date,date,"一二三四五六日".charAt(date.getDayOfWeek().getValue()-1)));
             from.setText(start.toString());to.setText(end.toString());
         }
         before.setText(lead(minutes));
@@ -83,7 +83,7 @@ final class PlanEditor {
         LocalDateTime now=LocalDateTime.now(Schedule.CHINA);
         date=initial;
         start=LocalTime.of(9,0);
-        if(!date.isAfter(now.toLocalDate())&&now.toLocalTime().isAfter(LocalTime.of(8,0))){
+        if(date.equals(now.toLocalDate())&&now.toLocalTime().isAfter(LocalTime.of(8,0))){
             LocalDateTime next=now.plusMinutes(90).withSecond(0).withNano(0);
             next=next.plusMinutes((5-next.getMinute()%5)%5);
             if(!next.toLocalDate().equals(now.toLocalDate())||next.getHour()>=22)date=now.toLocalDate().plusDays(1);

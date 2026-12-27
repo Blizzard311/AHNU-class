@@ -24,6 +24,7 @@ final class UpdateController {
     private Runnable pending;
     private boolean automatic;
     final String current;
+    final long build;
     final boolean debug;
 
     UpdateController(MainActivity activity){
@@ -31,9 +32,14 @@ final class UpdateController {
         prefs=a.getSharedPreferences("app_updates",Context.MODE_PRIVATE);
         debug=a.getPackageName().endsWith(".dev");
         String version;
-        try{version=a.getPackageManager().getPackageInfo(a.getPackageName(),0).versionName;}
-        catch(PackageManager.NameNotFoundException e){version="";}
+        long code;
+        try{
+            android.content.pm.PackageInfo info=a.getPackageManager().getPackageInfo(a.getPackageName(),0);
+            version=info.versionName;
+            code=info.getLongVersionCode();
+        }catch(PackageManager.NameNotFoundException e){version="";code=0;}
         current=version;
+        build=code;
         String saved=prefs.getString("version","");
         if(!saved.isEmpty()){
             try{if(!AppUpdate.apk(a).isFile()||AppUpdate.compare(saved,current)<=0)forget();}

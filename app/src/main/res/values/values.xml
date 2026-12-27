@@ -1,5 +1,11 @@
 <resources>
     <string name="app_name">AHNU-class</string>
+    <string name="write_calendar">写入日历</string>
+    <string name="write_lessons">写入 %1$d 次课</string>
+    <string name="export_calendar">导出日历文件</string>
+    <string name="new_calendar_reminder">新建日历提醒 · %1$s</string>
+    <string name="school_page_error">%1$s。请刷新或切换登录方式。</string>
+    <string name="event_date">"%1$s  周%2$s"</string>
     <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans</item>
         <item name="android:windowLightStatusBar">true</item>

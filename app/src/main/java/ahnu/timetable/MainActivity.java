@@ -224,7 +224,7 @@ public final class MainActivity extends Activity {
         });
     }
     private void fail(Throwable e){
-        String msg="操作未完成，请核对日历权限和已有事件，也可以导出 ICS";
+        String msg="操作未完成，请核对日历权限和已有事件，也可以导出日历文件";
         if(e instanceof IllegalArgumentException || e instanceof IllegalStateException)msg=e.getMessage();
         else if(e instanceof java.time.DateTimeException)msg="日期或节次时间无效，请检查设置";
         else if(e instanceof IOException)msg="文件保存失败，请重新选择位置";
@@ -233,22 +233,23 @@ public final class MainActivity extends Activity {
     private void say(String msg){Toast.makeText(this,msg,Toast.LENGTH_LONG).show();}
     private void cancel(){send("cancel",json());}
     private void confirm(String title,String message,String ok,Runnable yes){
+        showConfirmation(title,message,ok,yes,false);
+    }
+    private void confirmWrite(String title,String message,Runnable yes){
+        showConfirmation(title,message,getString(R.string.write_calendar),yes,true);
+    }
+    private void showConfirmation(String title,String message,String ok,Runnable yes,boolean calendar){
         boolean[] resolved={false};
         Runnable decline=()->{if(!resolved[0]){resolved[0]=true;cancel();}};
-        if("写入日历".equals(ok)){
-            ui.writeDialog(title,message,()->{
-                if(resolved[0])return;
-                resolved[0]=true;
-                try{yes.run();}catch(RuntimeException e){fail(e);}
-            },decline);
-            return;
-        }
-        new AlertDialog.Builder(this).setTitle(title).setMessage(message)
-            .setNegativeButton("取消",(d,w)->decline.run()).setPositiveButton(ok,(d,w)->{
-                if(resolved[0])return;
-                resolved[0]=true;
-                try{yes.run();}catch(RuntimeException e){fail(e);}
-            }).setOnCancelListener(d->decline.run()).show();
+        Runnable accept=()->{
+            if(resolved[0])return;
+            resolved[0]=true;
+            try{yes.run();}catch(RuntimeException e){fail(e);}
+        };
+        if(calendar)ui.writeDialog(title,message,accept,decline);
+        else new AlertDialog.Builder(this).setTitle(title).setMessage(message)
+            .setNegativeButton("取消",(d,w)->decline.run()).setPositiveButton(ok,(d,w)->accept.run())
+            .setOnCancelListener(d->decline.run()).show();
     }
     interface Work {void run()throws Exception;}
     // The native screen accepts one submission at a time. Never discard a new
@@ -288,6 +289,13 @@ public final class MainActivity extends Activity {
         return checkSelfPermission(Manifest.permission.READ_CALENDAR)==PackageManager.PERMISSION_GRANTED &&
                checkSelfPermission(Manifest.permission.WRITE_CALENDAR)==PackageManager.PERMISSION_GRANTED;
     }
+    // Some vendor apps accept only one form of a system intent. Try another form
+    // only when Android rejected the first, never after an accepted request.
+    static boolean openExternal(Context context,Intent intent){
+        if(intent==null)return false;
+        try{context.startActivity(intent);return true;}
+        catch(ActivityNotFoundException|SecurityException|IllegalArgumentException|IllegalStateException rejected){return false;}
+    }
     void openNotificationSettings(String channel){
         Alerts.channels(this);
         NotificationManager manager=getSystemService(NotificationManager.class);
@@ -295,7 +303,7 @@ public final class MainActivity extends Activity {
             Intent i=new Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
                 .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName())
                 .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID,Alerts.active(this,channel));
-            try{startActivity(i);return;}catch(ActivityNotFoundException|SecurityException ignored){}
+            if(openExternal(this,i))return;
         }
         openPermission(false);
     }
@@ -325,7 +333,12 @@ public final class MainActivity extends Activity {
         Intent i=exact?new Intent("android.settings.REQUEST_SCHEDULE_EXACT_ALARM",Uri.parse("package:"+getPackageName())):
             new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                 .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName());
-        try{startActivity(i);}catch(ActivityNotFoundException|SecurityException e){say("请从系统设置中打开 AHNU-class 的权限管理");}
+        if(openExternal(this,i))return;
+        if(!exact&&openExternal(this,new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:"+getPackageName())))){
+            say("请在应用信息中打开「通知管理」");return;
+        }
+        say(exact?"请在系统设置中搜索「闹钟和提醒」，允许 AHNU-class 使用":"请从系统设置中开启 AHNU-class 的通知");
     }
     boolean readyForPrompt(){
         return foreground&&!isDestroyed()&&!isFinishing()&&school==null&&jobs==0&&ui.canPrompt()&&hasWindowFocus();
@@ -349,7 +362,7 @@ public final class MainActivity extends Activity {
         choices.setOrientation(LinearLayout.VERTICAL);choices.setPadding(dp(20),0,dp(20),0);
         CheckBox note=new CheckBox(this),alarm=new CheckBox(this);
         note.setText("同时写入备注");
-        alarm.setText("新建日历提醒 · "+PlanEditor.lead(entry.before));
+        alarm.setText(getString(R.string.new_calendar_reminder,PlanEditor.lead(entry.before)));
         if(!entry.item.description.isEmpty())choices.addView(note);
         if(entry.before>=0)choices.addView(alarm);
         Agenda.Item row=entry.item;
@@ -406,9 +419,9 @@ public final class MainActivity extends Activity {
     }
     private void otherCalendar(Schedule.Event event,String reason){
         new AlertDialog.Builder(this).setTitle("其他添加方式").setMessage(reason+
-            "\n\n使用系统编辑器时，请在日历中核对时间、提醒并保存。")
-            .setPositiveButton("系统日历编辑",(d,w)->editInCalendar(event))
-            .setNeutralButton("导出 ICS",(d,w)->exportManual(event)).setNegativeButton("取消",null).show();
+            "\n\n打开手机日历后，请核对时间和提醒，再点保存。也可以导出日历文件，稍后导入。")
+            .setPositiveButton("打开日历",(d,w)->editInCalendar(event))
+            .setNeutralButton("导出文件",(d,w)->exportManual(event)).setNegativeButton("取消",null).show();
     }
     private void editInCalendar(Schedule.Event event){
         Intent insert=new Intent(Intent.ACTION_INSERT,Events.CONTENT_URI)
@@ -416,17 +429,17 @@ public final class MainActivity extends Activity {
             .putExtra(Events.DESCRIPTION,event.description).putExtra(Events.EVENT_TIMEZONE,CalendarStore.TZ)
             .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME,event.start)
             .putExtra(CalendarContract.EXTRA_EVENT_END_TIME,event.end);
-        try{startActivity(insert);return;}catch(ActivityNotFoundException|SecurityException ignored){}
-        try{startActivity(new Intent(insert).setAction(Intent.ACTION_EDIT).setType("vnd.android.cursor.item/event"));}
-        catch(ActivityNotFoundException|SecurityException e){
-            confirm("无法打开系统日历编辑器","可以保存 ICS 文件，再用支持导入的日历打开。","导出 ICS",()->exportManual(event));
-        }
+        if(openExternal(this,insert))return;
+        // MIME-only editors may expose INSERT, EDIT, or both. setType clears the URI.
+        Intent typed=new Intent(insert).setType("vnd.android.cursor.item/event");
+        if(openExternal(this,typed)||openExternal(this,new Intent(typed).setAction(Intent.ACTION_EDIT)))return;
+        confirm("无法打开手机日历","可以先保存日历文件，再用手机日历打开。",getString(R.string.export_calendar),()->exportManual(event));
     }
     private void exportManual(Schedule.Event event){
         exportIcs(Collections.singletonList(event),"AHNU-class-"+Agenda.day(event.start)+".ics");
     }
     private void access(Runnable ready){
-        access(ready,()->send("error",json("message","未授权日历。可以导出 ICS，或在系统设置中授予日历权限。")));
+        access(ready,()->send("error",json("message","未授权日历。可以导出日历文件，或在系统设置中授予日历权限。")));
     }
     private void access(Runnable ready,Runnable denied){
         if(calendarAccess()){ready.run();return;}
@@ -461,13 +474,13 @@ public final class MainActivity extends Activity {
             case "forgetName":
                 forgetName();ui.redraw();say("已清除本机欢迎语中的姓名");break;
             case "forget":
-                confirm("清除登录状态","将清除 AHNU-class 内教务网页的 Cookie 和网站存储，不影响外部浏览器。","清除",()->{
+                confirm("清除登录状态","将清除首页姓名和应用内的教务登录信息。下次可能需要重新登录。手机浏览器不受影响。","清除",()->{
                     prefs.edit().remove(SEEN_HOME).apply();
                     forgetName();ui.redraw();
                     WebStorage.getInstance().deleteAllData();
                     CookieManager.getInstance().removeAllCookies(ok->{
                         persistCookies(CookieManager.getInstance());
-                        send("info",json("message","已清除教务网页登录状态"));
+                        send("info",json("message","已清除教务登录状态"));
                     });
                 });break;
             case "prefs": prefs.edit().putString("options",o.getJSONObject("value").toString()).apply();Alerts.refresh(this);break;
@@ -515,18 +528,16 @@ public final class MainActivity extends Activity {
                     Map<String,Long> matches=store.owned(term);
                     if(matches.isEmpty()){send("info",json("message","这个学期没有 AHNU-class 直接写入的日程"));return;}
                     runOnUiThread(()->{if(!isDestroyed())confirm("移除 "+matches.size()+" 次课？",
-                        "仅移除 AHNU-class 直接写入的、首周为 "+term+" 的课程，包含过去的日程。此操作无法撤销。手动导入的 ICS 不受影响。",
+                        "仅移除 AHNU-class 直接写入的、首周为 "+term+" 的课程，包含过去的日程。此操作无法撤销。从文件导入的日程会保留。",
                         "确认移除",()->task("正在移除课次…",()->{store.remove(term,matches);send("info",json("message","已移除 "+matches.size()+" 次课"));}));});
                 }));break;
             case "sync":case "export":prepare(o);break;
             case "calendar":
-                try{
-                    long time=o.optLong("time",-1);
-                    if(time>0)startActivity(new Intent(Intent.ACTION_VIEW,android.provider.CalendarContract.CONTENT_URI
-                            .buildUpon().appendPath("time").appendPath(String.valueOf(time)).build()));
-                    else startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CALENDAR));
-                }
-                catch(ActivityNotFoundException|SecurityException ex){say("请打开系统日历，勾选「"+CalendarStore.LABEL+"」");}
+                long time=o.optLong("time",-1);
+                if(time>0&&openExternal(this,new Intent(Intent.ACTION_VIEW,CalendarContract.CONTENT_URI
+                    .buildUpon().appendPath("time").appendPath(String.valueOf(time)).build())))break;
+                if(!openExternal(this,new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CALENDAR)))
+                    say("请打开手机日历，勾选「"+CalendarStore.LABEL+"」");
                 break;
         }
     }
@@ -556,13 +567,15 @@ public final class MainActivity extends Activity {
                 (begin.equals(last)?"":" 至 "+last.format(java.time.format.DateTimeFormatter.ofPattern(
                     begin.getYear()==last.getYear()?"M 月 d 日":"yyyy 年 M 月 d 日")))+"\n"+
                 "新增课次"+(reminder<0?"不提醒":"提前 "+reminder+" 分钟提醒")+"，已有日历提醒保持不变。";
+        Runnable export=()->exportIcs(events,"AHNU-class-"+s.monday+".ics");
         if(sync){
             if(calendarAccess())review(s,events,warning+range,false);
-            else confirm("写入 "+events.size()+" 次课？",warning+range+
-                    "\n\n需要日历权限才能写入。",
-                    "写入日历",()->access(()->review(s,events,warning+range,true)));
+            else confirmWrite(getString(R.string.write_lessons,events.size())+"？",warning+range+
+                    "\n\n需要日历权限才能写入。",()->access(
+                        ()->review(s,events,warning+range,true),
+                        ()->confirm("未授权日历","没有写入手机日历。可将选中的 "+events.size()+
+                            " 次课保存为日历文件，再用手机日历打开。",getString(R.string.export_calendar),export)));
         }else{
-            Runnable export=()->exportIcs(events,"AHNU-class-"+s.monday+".ics");
             if(conflict)confirm("仍然导出？",warning+"请确认是否保留冲突的日程。","导出",export);
             else export.run();
         }
@@ -588,7 +601,7 @@ public final class MainActivity extends Activity {
                 if(s!=schedule){cancel();return;}
                 long oldStart=plan.firstMissing==null?0L:plan.firstMissing.start;
                 if(plan.added+plan.changed==0){
-                    confirm("所选课次已是最新",plan.details()+"\n\n无需重复写入。",oldStart==0?"完成":"查看旧课",()->
+                    confirm("所选课次已是最新",plan.details()+"\n\n无需重复写入。",oldStart==0?"完成":"查看旧课程",()->
                         send("unchanged",json("oldStart",oldStart)));
                     return;
                 }
@@ -599,8 +612,8 @@ public final class MainActivity extends Activity {
                 });
                 if(initialConsent&&plan.added==events.size()&&plan.missing==0){commit.run();return;}
                 String note=plan.changed==0?"":"\n\n已修改的课次将按新课表更新。";
-                confirm(plan.changed>0?"确认更新日历？":"写入 "+plan.added+" 次课？",
-                        (plan.added==events.size()&&plan.missing==0?"":plan.details()+"\n\n")+range+note,"写入日历",commit);
+                confirmWrite(plan.changed>0?"确认更新日历？":getString(R.string.write_lessons,plan.added)+"？",
+                        (plan.added==events.size()&&plan.missing==0?"":plan.details()+"\n\n")+range+note,commit);
             });
         });
     }
@@ -615,11 +628,11 @@ public final class MainActivity extends Activity {
             runOnUiThread(()->{
                 if(isFinishing()||isDestroyed())return;
                 String label=minutes<0?"关闭提醒":"提前 "+minutes+" 分钟提醒";
-                new AlertDialog.Builder(this).setTitle("同步到已有课程？")
+                new AlertDialog.Builder(this).setTitle("更新已有课程的提醒？")
                     .setMessage("本学期有 "+pending.size()+" 次未开始的课可改为"+label+
                         "。\n\n只更新「"+CalendarStore.LABEL+"」中的课程，保留多个提醒和手动日程。取消不影响默认设置。")
                     .setNegativeButton("取消",(d,w)->cancel()).setOnCancelListener(d->cancel())
-                    .setPositiveButton("同步提醒",(d,w)->task("正在更新日历提醒…",()->{
+                    .setPositiveButton("更新提醒",(d,w)->task("正在更新日历提醒…",()->{
                         int count=store.updateAlerts(monday,pending,minutes,System.currentTimeMillis());
                         send("info",json("message","已更新 "+count+" 次课的提醒"));
                     })).show();
@@ -646,7 +659,7 @@ public final class MainActivity extends Activity {
         }
         if(token==null){fail(new IllegalStateException("没有找到待保存的课表，请重新导出"));return;}
         Uri destination=data.getData();
-        task("正在保存 ICS…",()->{
+        task("正在保存日历文件…",()->{
             try{
                 byte[] bytes=icsDrafts.read(token);
                 try(OutputStream out=getContentResolver().openOutputStream(destination,"wt")){
@@ -654,7 +667,7 @@ public final class MainActivity extends Activity {
                     out.write(bytes);
                 }
             }finally{icsDrafts.discard(token);}
-            send("info",json("message","ICS 已保存，请用日历打开文件后确认导入"));
+            send("info",json("message","日历文件已保存。用手机日历打开后，确认导入即可。"));
         });
     }
     private void webProblem(){
@@ -742,7 +755,7 @@ public final class MainActivity extends Activity {
             private boolean failed,mainFailure;
             void warn(String reason){
                 if(school!=w)return;
-                failed=true;caption.setText(reason+"。请刷新或切换登录方式。");caption.setTextColor(ui.red);nav.setVisibility(View.VISIBLE);
+                failed=true;caption.setText(getString(R.string.school_page_error,reason));caption.setTextColor(ui.red);nav.setVisibility(View.VISIBLE);
             }
             @Override public boolean onRenderProcessGone(WebView v,RenderProcessGoneDetail detail){
                 if(school==v){closeSchool();webProblem();}
@@ -833,9 +846,15 @@ public final class MainActivity extends Activity {
                 Object item=new JSONTokener(raw).nextValue();
                 if(!(item instanceof String) || ((String)item).isEmpty()){endRead();caption.setText(Portal.GUIDE);ui.guide(true);return;}
                 JSONObject result=new JSONObject((String)item);
+                if(result.optBoolean("reviewDate"))pendingStudent="";
                 if(result.has("student"))pendingStudent=result.optString("student");
                 else if(!pendingStudent.isEmpty()&&!result.has("reviewDate"))result.put("student",pendingStudent);
-                if(result.optString("text").isEmpty()){endRead();caption.setText("已读到首周日期。请点右上角「全部课程」，再读取课表。");}
+                if(result.optString("text").isEmpty()){
+                    endRead();
+                    caption.setText(result.optBoolean("reviewDate")?
+                        "首周日期待核对。请点「全部课程」再读取，然后确认周一。":
+                        "已读到首周日期。请点右上角「全部课程」，再读取课表。");
+                }
                 send("collected",result);
             }catch(Exception e){endRead();say("读取失败，请刷新「全部课程」后重试");}
         });}catch(RuntimeException e){endRead();say("读取失败，请刷新页面后重试");}

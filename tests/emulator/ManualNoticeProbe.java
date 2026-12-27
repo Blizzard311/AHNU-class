@@ -53,13 +53,21 @@ public final class ManualNoticeProbe extends Instrumentation {
         try{
             Context c=getTargetContext();
             check(Build.FINGERPRINT.contains("sdk_")&&c.getPackageName().endsWith(".dev"),"SDK debug only");
-            check(PlannerStore.read(c).entries.isEmpty(),"use an empty emulator");
+            Planner original=PlannerStore.read(c);
+            for(Planner.Entry item:original.entries){
+                // An interrupted older probe can have left its last completed exam on disk.
+                check(item.key.startsWith("manual:notice-")&&item.item.end<System.currentTimeMillis(),
+                    "use an empty emulator");
+            }
+            Alerts.channels(c);
             check(Alerts.exact(c)&&Alerts.enabled(c,Alerts.MANUAL),"grant notification and exact alarm access");
             MainActivity a=(MainActivity)startActivitySync(new Intent(c,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             runOnMainSync(()->a.moveTaskToBack(true));
             String courseChannel=Alerts.active(c,Alerts.LESSON);
             for(int mode:new int[]{3,2,1,0})deliver(c,mode,courseChannel);
-            check(PlannerStore.read(c).entries.isEmpty(),"fixture cleanup");
+            check(original.byKey.keySet().equals(PlannerStore.read(c).byKey.keySet()),"fixture cleanup");
+            // Instrumentation can finish the process before the final apply reaches disk.
+            check(c.getSharedPreferences("local_planner",0).edit().commit(),"flush fixture cleanup");
             result.putString("status","PASS all four manual notification modes, course channel unchanged");
             code=Activity.RESULT_OK;
         }catch(Throwable e){result.putString("error",android.util.Log.getStackTraceString(e));}

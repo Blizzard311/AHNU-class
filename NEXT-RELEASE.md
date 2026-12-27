@@ -1,6 +1,6 @@
 # AHNU-class 正式签名与发布
 
-正式包名为 `io.github.blizzard311.kexu.mobile`。0.6.3 的 `versionCode` 为 11。旧用户能否保留数据覆盖安装，取决于签名证书及应用 ID 是否与已安装版本一致。
+正式包名为 `io.github.blizzard311.kexu.mobile`。0.6.6 的 `versionCode` 为 14。旧用户能否保留数据覆盖安装，取决于签名证书及应用 ID 是否与已安装版本一致。
 
 ## 使用原有的 GitHub Actions 密钥
 
@@ -40,7 +40,24 @@ gh secret set KEYSTORE_PASSWORD --repo Blizzard311/AHNU-class
 
 ## 在可信电脑上签名
 
-在项目根目录，用 JDK 17 或 21，安装 SDK Platform 35 与 Build Tools 34.0.0。为当前 Bash 进程设置 `ANDROID_HOME`、`KEYSTORE_PATH` 与 `KEYSTORE_PASSWORD`，需要时再设 `KEY_ALIAS`、`KEY_PASSWORD`。密钥库应放在仓库外，密码可用 `read -rs` 从终端读入并导出，避免写入命令历史。
+已在本地签过 0.6.5 的电脑可以继续使用同一密钥库。只需把本次构建的 `app-release-unsigned.apk` 送到那台电脑。核对文件的 SHA-256 后，使用 Android SDK Build Tools 34.0.0 的 `apksigner`。也可以在存有 `apksigner.jar` 的目录中运行下面的命令，替换密钥库路径。签名工具会在本地询问密码。密钥库有多把私钥时，需在 `--out` 之前加上 `--ks-key-alias` 和原别名。
+
+```bash
+java -jar apksigner.jar sign --ks "原签名文件路径" --out AHNU-class.apk app-release-unsigned.apk
+java -jar apksigner.jar verify --verbose --print-certs AHNU-class.apk
+```
+
+核对证书指纹后只需交回 `AHNU-class.apk`。请勿传输签名密钥库、口令或任何私钥。已签名 APK 可以分发给用户，不能用来给之后的版本签名。
+
+收到本地签名包后，在保留本次原始构建的工作区执行下列命令。需要 Android Build Tools 34.0.0 和 Python 3.8 以上。它会检查原签名、包名、对齐、正式包标志和版本，并比对两个 APK 的文件清单及逐项内容。仅允许增加或改变签名元数据。通过后得到 `build/release/AHNU-class.apk`。
+
+```bash
+bash tools/sign-release.sh --verify-signed /path/to/AHNU-class.apk
+```
+
+### 在项目目录直接签名
+
+在项目根目录，用 JDK 17 或 21，安装 SDK Platform 35、Build Tools 34.0.0 和 Python 3.8 以上。为当前 Bash 进程设置 `ANDROID_HOME`、`KEYSTORE_PATH` 与 `KEYSTORE_PASSWORD`，需要时再设 `KEY_ALIAS`、`KEY_PASSWORD`。密钥库应放在仓库外，密码可用 `read -rs` 从终端读入并导出，避免写入命令历史。
 
 ```bash
 ./gradlew :app:assembleRelease :app:testReleaseUnitTest :app:lintRelease
@@ -48,6 +65,17 @@ bash tools/sign-release.sh
 ```
 
 成功后文件位于 `build/release/AHNU-class.apk`。首次升级的旧用户需手动打开该文件并选「更新」。不要卸载旧版，也不能将开发版或 unsigned 包放入正式发布页。
+
+## 发布已核验的本地安装包
+
+在保留原始未签名构建的同一工作区操作。确认当前提交已经推送至 `main`，发行说明对应当前版本。以下命令会用已授权的 GitHub CLI 账号**公开发布**，需要 Bash、jq、unzip 和 GNU Coreutils。
+
+```bash
+GITHUB_REPOSITORY=Blizzard311/AHNU-class GITHUB_REF=refs/heads/main \
+  GITHUB_SHA="$(git rev-parse HEAD)" VERSION=0.6.6 bash tools/publish-release.sh
+```
+
+脚本再次核验签名及安装包内容，核对版本、APK 里的提交号和 GitHub 上的主分支。上传到草稿的文件与本地大小和摘要一致后才会公开。
 
 ## 下次更新
 

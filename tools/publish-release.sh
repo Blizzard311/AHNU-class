@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Only called by the manually triggered workflow after verifying the original signer.
+# For a verified local package or the manually triggered workflow.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 repo=Blizzard311/AHNU-class
@@ -9,6 +9,13 @@ tag="v$VERSION"
 notes="releases/$VERSION.md"
 file=build/release/AHNU-class.apk
 [[ -s "$notes" && -s "$file" ]]
+# A local build directory may still contain the last successful release. No
+# network writes until we know this APK belongs to this version and commit.
+[[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+bash tools/sign-release.sh --verify-signed "$file"
+badging=$("$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging "$file")
+[[ "$badging" == *" versionName='$VERSION' "* ]]
+unzip -p "$file" META-INF/version-control-info.textproto | grep -Fx "  revision: \"$GITHUB_SHA\"" >/dev/null
 size=$(stat -c %s "$file")
 [[ "$size" -le 104857600 ]]
 digest="sha256:$(sha256sum "$file" | cut -d ' ' -f1)"

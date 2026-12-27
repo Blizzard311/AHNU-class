@@ -37,7 +37,7 @@ final class CalendarStore {
         try(Cursor c=resolver.query(Calendars.CONTENT_URI,new String[]{Calendars._ID,Calendars.CALENDAR_DISPLAY_NAME},
                 Calendars.ACCOUNT_NAME+"=? AND "+Calendars.ACCOUNT_TYPE+"=? AND "+Calendars.NAME+"=?",
                 new String[]{owner,LOCAL,calendarKey},null)) {
-            if(c==null)throw new IllegalStateException("本机日历尚未就绪，请稍后重试或导出 ICS");
+            if(c==null)throw new IllegalStateException("本机日历尚未就绪，请稍后重试或导出日历文件");
             if(c.getCount()>1)throw new IllegalStateException("出现多个 AHNU-class 日历，请先检查系统日历");
             if(c.moveToFirst()){
                 long id=c.getLong(0);
@@ -60,7 +60,7 @@ final class CalendarStore {
         v.put(Calendars.ALLOWED_REMINDERS,"1");v.put(Calendars.MAX_REMINDERS,5);
         v.put(Calendars.ALLOWED_AVAILABILITY,"0,1");v.put(Calendars.ALLOWED_ATTENDEE_TYPES,"0");
         Uri saved=resolver.insert(u,v);
-        if(saved==null)throw new IllegalStateException("无法创建本地日历，可改用导出 ICS");
+        if(saved==null)throw new IllegalStateException("无法创建本地日历，可改用导出日历文件");
         return ContentUris.parseId(saved);
     }
     // Only on an explicit write, retain the original account, calendar ID and user-chosen names.
@@ -257,7 +257,7 @@ final class CalendarStore {
                 if(tag==null||!tag.startsWith(PREFIX))continue;
                 Schedule.Event duplicate=index.duplicate(tag.substring(PREFIX.length()),old.getLong(1));
                 if(duplicate!=null)throw new IllegalStateException("没有写入日历。旧首周下已有「"+duplicate.title+"」"+
-                    Agenda.day(duplicate.start)+" "+Agenda.clock(duplicate.start)+" 的课次。请去「已写入的课次」核对旧记录，或取消勾选这次课后再同步。");
+                    Agenda.day(duplicate.start)+" "+Agenda.clock(duplicate.start)+" 的课次。请去「已写入的课程」核对旧记录，或取消勾选这次课后再同步。");
             }
         }
     }

@@ -79,9 +79,11 @@
   const globalDate=dates.size===1?[...dates][0]:'';
   const inferred=fallback||globalFallback;
   const monday=localStart||inferred||globalDate;
-  if(!text&&!monday)return '';
-  const result={text,monday,explicitMonday:!!(localStart||(!inferred&&globalDate))};
+  // A grid-only read must still invalidate a previous term hint when the new
+  // semester is unknown or the visible frames disagree. The list may arrive later.
   const conflictingTerms=terms.size>1 || (terms.size===1&&!globalFallback);
+  if(!text&&!monday&&!conflictingTerms&&dates.size<2)return '';
+  const result={text,monday,explicitMonday:!!(localStart||(!inferred&&globalDate))};
   if(conflictingTerms || new Set([...dates,fallback,globalFallback].filter(Boolean)).size>1)
     result.reviewDate=true;
   if(people.size===1)result.student=[...people][0];

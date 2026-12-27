@@ -59,7 +59,10 @@ public final class Alerts extends BroadcastReceiver {
         if(n.getNotificationChannel(WAKE)==null){
             NotificationChannel ch=new NotificationChannel(WAKE,"起床闹钟",NotificationManager.IMPORTANCE_HIGH);
             ch.setSound(null,null);
-            n.createNotificationChannel(ch);
+            try{n.createNotificationChannel(ch);}
+            catch(SecurityException|IllegalArgumentException ignored){
+                // A rejected wake channel must not block the user's system clock or regular notifications.
+            }
         }
     }
     static boolean enabled(Context c,String channel){
@@ -102,8 +105,8 @@ public final class Alerts extends BroadcastReceiver {
         String systemState(){
             String state=!notificationsEnabled?"应用通知未开启":!channelPresent?"通知类别尚未就绪":
                 importance==NotificationManager.IMPORTANCE_NONE?"通知类别已关闭":
-                MODES[actual]+(importance<NotificationManager.IMPORTANCE_DEFAULT?"（低重要性）":"");
-            return "系统渠道："+state+(doNotDisturb&&requested!=3?" · 勿扰可能限制":"");
+                MODES[actual]+(importance<NotificationManager.IMPORTANCE_DEFAULT?"（提醒级别低）":"");
+            return "手机设置 · "+state+(doNotDisturb&&requested!=3?" · 勿扰可能限制":"");
         }
         String detail(){return "已选："+choice()+"\n"+systemState();}
     }

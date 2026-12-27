@@ -104,7 +104,7 @@ public final class WeekProbe extends Instrumentation {
             }
         };
         try{
-            addMonitor(monitor);tap("导出 ICS");
+            addMonitor(monitor);tap("导出日历文件");
             check(await(()->file.length()>0),"private ICS written");
             waitForIdleSync();
             String text=new String(java.nio.file.Files.readAllBytes(file.toPath()),java.nio.charset.StandardCharsets.UTF_8);
@@ -135,8 +135,8 @@ public final class WeekProbe extends Instrumentation {
             waitForIdleSync();capture("guide40.png");
             runOnMainSync(()->dialog("关闭").performClick());
             runOnMainSync(()->screen.ui.receive("collected",MainActivity.json("text",sample,"monday",term.toString()),null));
-            check(await(()->find(screen.ui.panel,"日历与 ICS")!=null),"local week");tap("日历与 ICS");
-            tap("整学期");check(await(()->find(screen.ui.panel,"写入日历 · 24")!=null),"multi-course total");
+            check(await(()->find(screen.ui.panel,"写入日历")!=null),"local week");tap("写入日历");
+            tap("整学期");check(await(()->find(screen.ui.panel,"写入 24 次课")!=null),"multi-course total");
             if(suffix.isEmpty()){
                 Planner.Entry target=PlannerStore.read(screen).entries.stream().filter(e->e.item.title.contains("概率论")).findFirst().get();
                 PlannerStore.save(screen,new Planner.Edit(target.key,Planner.ROOM,target.item.title,"测试教学楼501","私人备注",
@@ -169,14 +169,14 @@ public final class WeekProbe extends Instrumentation {
             check(await(()->find(screen.ui.panel,"运筹学")!=null && find(screen.ui.panel,"概率论")==null),"weekday");
             press("12月15日 星期二，");
             tap("概率论与数理统计");
-            check(await(()->dialog("移除此课次")!=null&&dialog("田楼8119")!=null),"detail");
-            runOnMainSync(()->dialog("移除此课次").performClick());
+            check(await(()->dialog("从日历移除")!=null&&dialog("田楼8119")!=null),"detail");
+            runOnMainSync(()->dialog("从日历移除").performClick());
             check(await(()->dialog("确认移除")!=null),"confirm removal");
             runOnMainSync(()->dialog("确认移除").getRootView().findViewById(android.R.id.button2).performClick());
             check(await(()->dialog("确认移除")==null),"cancel dialog dismissed");
             check(db.owned(term).size()==24,"cancel preserves all");
-            tap("概率论与数理统计");check(await(()->dialog("移除此课次")!=null),"detail retry");
-            runOnMainSync(()->dialog("移除此课次").performClick());
+            tap("概率论与数理统计");check(await(()->dialog("从日历移除")!=null),"detail retry");
+            runOnMainSync(()->dialog("从日历移除").performClick());
             check(await(()->dialog("确认移除")!=null),"confirm removal");
             runOnMainSync(()->dialog("确认移除").performClick());
             check(await(()->screen.ui.book.all.size()==23&&find(screen.ui.panel,"概率论")==null),"remove single");

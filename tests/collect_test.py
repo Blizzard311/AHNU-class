@@ -40,6 +40,10 @@ with sync_playwright() as p:
     assert two_selects["reviewDate"]
     unknown=json.loads(fixture(box.replace("2026-2027","2027-2028")+'<iframe src="/course"></iframe>'))
     assert unknown["monday"]=="" and unknown["reviewDate"]
+    unknown_grid=json.loads(fixture(box.replace("2026-2027","2027-2028")))
+    assert unknown_grid["reviewDate"] and not unknown_grid["monday"] and not unknown_grid["text"]
+    mixed_grid=json.loads(fixture('<div>起始日期 2026-08-31</div><div>起始日期 2027-02-22</div>'))
+    assert mixed_grid["reviewDate"] and not mixed_grid["monday"] and not mixed_grid["text"]
     assert fixture('<iframe src="https://example.invalid/course"></iframe>')==''
     assert fixture('<iframe style="display:none" src="/course"></iframe>')==""
     assert fixture('<iframe style="visibility:hidden" src="/course"></iframe>')==""
@@ -95,4 +99,4 @@ with sync_playwright() as p:
     page.goto("https://example.invalid/test")
     assert fixture(lesson)==''
     browser.close()
-    print("50 browser assertions passed")
+    print("52 browser assertions passed")

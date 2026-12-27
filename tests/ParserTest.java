@@ -44,12 +44,17 @@ public class ParserTest {
         check(listed.lessons.stream().map(l->l.week).collect(java.util.stream.Collectors.toList()).equals(Arrays.asList(1,3,5)));
         check(listed.scheduledHours==9);
         check(parse(enumerated.replace("1,3,5周","1周、3周、5周")).scheduledHours==9);
+        check(parse(SAMPLE.replace("示例班级2\t","财管一班，")).scheduledHours==51);
+        check(parse(SAMPLE.replace("示例班级2\t","财管一班、")).scheduledHours==51);
+        check(parse(enumerated.replace("1,3,5周","财管一班，1 周 ，3 、 5周")).scheduledHours==9);
         check(parse(enumerated.replace("1,3,5周","1，3、5~7周")).scheduledHours==15);
         check(parse(enumerated.replace("1,3,5周","1~4、6~8周(双)")).scheduledHours==12);
         check(parse(enumerated.replace("1,3,5周","1~4、6~8周(单)")).scheduledHours==9);
         check(parse(enumerated.replace("总课时(51)","总课时(9)已安排课时(9)")).scheduledHours==9);
         fails(()->parse(enumerated.replace("总课时(51)","总课时(9)已安排课时(6)")),"课时");
         fails(()->parse(enumerated.replace("1,3,5周","1,3,, 5周")),"周次");
+        fails(()->parse(enumerated.replace("1,3,5周","1,3,,5周")),"周次");
+        fails(()->parse(enumerated.replace("1,3,5周","1周、 / 5周")),"周次");
         fails(()->parse(enumerated.replace("1,3,5周","1/5周")),"周次");
         fails(()->parse(enumerated.replace("1,3,5周","1,1~3周")),"重叠");
         fails(()->parse(enumerated.replace("1,3,5周","1,54周")),"超出范围");

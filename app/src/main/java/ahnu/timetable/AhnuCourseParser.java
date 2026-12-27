@@ -11,13 +11,18 @@ public final class AhnuCourseParser {
     private static final String NUM = "([一二三四五六七八九十0-9]{1,3})";
     private static final String SEP = "[~∼〜—–-]";
     private static final String WEEK_RANGE="[0-9]{1,2}(?: *"+SEP+" *[0-9]{1,2})?";
-    private static final String WEEKS=WEEK_RANGE+"(?: *周? *[,、] *"+WEEK_RANGE+"){0,52}";
+    private static final String WEEK_DELIMITER="(?: *周)? *[,、] *";
+    private static final String WEEKS=WEEK_RANGE+"(?:"+WEEK_DELIMITER+WEEK_RANGE+"){0,52}";
+    // Punctuation can separate a class name from the first week. Only reject a
+    // trailing fragment of a malformed list, not a delimiter after prose.
+    private static final Pattern BROKEN_PREFIX=Pattern.compile(
+        "(?:[0-9](?: *周)?|[,、/~∼〜—–-]) *[,、/~∼〜—–-] *$");
     private static final Pattern CODE = Pattern.compile("(?<![0-9])([0-9]{8})(?![0-9])");
     private static final Pattern PLANNED = Pattern.compile("已安排课时 *\\( *(\\d+) *\\)");
     private static final Pattern TOTAL = Pattern.compile("总课时 *\\( *(\\d+) *\\)");
     // 一条安排必须以“周次 + 星期 + 节次”开头。班级间的分号不是排课分隔标记。
     private static final Pattern SLOT = Pattern.compile(
-        "(?<![0-9,、/])(?<![~∼〜—–-])(" + WEEKS + ") *周 *" +
+        "(?<![0-9/~∼〜—–-])(" + WEEKS + ") *周 *" +
         "(?:\\(([单双])周?\\) *)?(?:周|星期) *([一二三四五六日天1-7]) *第? *" +
         NUM + " *节(?: *" + SEP + " *第? *" + NUM + " *节)?");
     private static final Pattern PLACE = Pattern.compile(
@@ -123,8 +128,8 @@ public final class AhnuCourseParser {
         while (slot.find()) {
             // Disallow silently parsing the tail of a malformed enumerated week list
             // (e.g., 1, , 5周 or 1/5周) as a single week.
-            String leading=s.substring(0,slot.start()).trim();
-            if(leading.matches(".*(?:[0-9]|[0-9] *周|[,、/~∼〜—–-]) *[,、/~∼〜—–-] *$"))
+            int start=blocks.isEmpty()?0:blocks.get(blocks.size()-1).end();
+            if(BROKEN_PREFIX.matcher(s).region(start,slot.start()).find())
                 throw new IllegalArgumentException("周次列表未识别，请核对排课");
             blocks.add(slot.toMatchResult());
         }
@@ -153,7 +158,7 @@ public final class AhnuCourseParser {
             int first=number(b.group(4)),last=b.group(5)==null?first:number(b.group(5));
             if (first<1 || last<first || last>13)throw new IllegalArgumentException("周次或节次超出范围");
             Set<Integer> weeks=new LinkedHashSet<>();
-            for(String interval:b.group(1).split(" *周? *[,、] *")){
+            for(String interval:b.group(1).split(WEEK_DELIMITER)){
                 String[] ends=interval.split(" *"+SEP+" *");
                 int from=Integer.parseInt(ends[0]),to=ends.length==2?Integer.parseInt(ends[1]):from;
                 if(from<1 || to<from || to>53)throw new IllegalArgumentException("周次或节次超出范围");

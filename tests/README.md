@@ -1,8 +1,8 @@
 # AHNU-class 测试说明
 
-## 0.6.3 回归
+## 0.6.6 回归
 
-结果见[本次验收记录](../QA-STATUS.md)。使用 JDK 17 或 21、Android SDK 35、Build Tools 34.0.0、Python 3 和 Playwright Chromium。在项目根目录运行以下命令。若使用已有的 Chromium，可将 `CHROME_BIN` 设为其可执行文件路径。
+结果见[本次验收记录](../QA-STATUS.md)。使用 JDK 17 或 21、Android SDK 35、Build Tools 34.0.0、Python 3、Node.js 和 Playwright Chromium。在项目根目录运行以下命令。若使用已有的 Chromium，可将 `CHROME_BIN` 设为其可执行文件路径。
 
 ```bash
 ./gradlew :app:assembleDebug :app:assembleRelease :app:testDebugUnitTest :app:testReleaseUnitTest :app:lintDebug :app:lintRelease
@@ -15,6 +15,8 @@ bash tests/check.sh
 python3 tests/check_updater_offline.py "$ANDROID_JSON_JAR" app/build/outputs/apk/debug/app-debug.apk
 ```
 
+`CalendarLayoutTest` 会用 Robolectric 的原生绘制模式测量首页和写入日历页。标准字号使用 360dp 宽的日间布局。145% 和 200% 字号使用 320dp 宽的夜间布局，检查星期栏日期间距、按钮宽度、提醒时间和闹钟入口。
+
 ### 新版模拟器测试
 
 以下命令仅用于空白、断网、随时可以销毁的 Android SDK 模拟器。运行前请用 `adb devices` 确认 `ANDROID_SERIAL` 指向该模拟器。探针使用调试签名，只针对独立的 `.dev` 包，操作合成的日历、偏好和通知。
@@ -23,21 +25,26 @@ python3 tests/check_updater_offline.py "$ANDROID_JSON_JAR" app/build/outputs/apk
 bash tests/build_probes.sh
 adb install -r -g app/build/outputs/apk/debug/app-debug.apk
 adb install -r build/probes/probes.apk
+adb shell am instrument -w ahnu.timetable.probes/ahnu.timetable.ClockLayoutProbe
 adb shell am instrument -w ahnu.timetable.probes/ahnu.timetable.ManualProbe
+adb shell am instrument -w ahnu.timetable.probes/ahnu.timetable.ManualFlowProbe
 adb shell am instrument -w ahnu.timetable.probes/ahnu.timetable.ManualNoticeProbe
 adb shell am instrument -w ahnu.timetable.probes/ahnu.timetable.CalendarProbe
 adb shell am instrument -w ahnu.timetable.probes/ahnu.timetable.UpdateProbe
 ```
 
-`ManualProbe` 检查四类手动日程和通知类别。`UpdateProbe` 检查 221 条日历记录的变动。
+`ClockLayoutProbe` 需要空白本机课表。用临时合成课表检查标题、快捷入口、滚动到底时的最后一项、固定底栏、写入日历的课次数和导出按钮、闹钟入口和返回操作。可在标准字号及小屏大字号下分别运行。使用 `adb exec-out run-as io.github.blizzard311.kexu.mobile.dev cat cache/layout-home.png > home.png` 获取界面截图。另有 `layout-bottom.png`、`layout-write.png`、`layout-times.png`、`layout-clock.png` 和 `layout-modes.png`。Android 10 及以上还会核对选时间、选通知方式、设置近期和远期闹钟的弹窗，分别保存 `layout-picker.png`、`layout-notify.png`、`layout-confirm.png` 和 `layout-far.png`。
+
+`ManualProbe` 检查四类手动日程和通知类别。在 Android 10 及以上，`ManualFlowProbe` 从首页点「添加提醒」，填写模拟期中考试，勾选「保存后添加到手机日历」，再从详情重复写入。它会读回系统日历，对照事件编号、地点和备注，最后清理自己的记录。`UpdateProbe` 检查 221 条日历记录的变动。
 
 `ManualNoticeProbe` 需要空白本机课表、通知及精确闹钟权限。将应用放到后台，分别为静音、仅振动、仅响铃和响铃并振动创建一条测试考试，等待系统实际投递。检查通知文本、类别、声音和振动选项以及课程类别是否保持不变。完成后自动删除测试事件，手动提醒方式设为响铃并振动。
 
 在 AOSP Android 13 上，可用 `adb shell dumpsys notification` 核对 `mDisableNotificationEffects` 和 `mZenMode`。即使系统返回的通知类别设置正确，全局提示效果关闭时也可能只显示横幅。将提示效果和通知音量调整至正常，再用 `adb logcat -b events -d -s notification_alert` 核对实际振动、响铃标志。测试探针不会改动系统的音量或勿扰模式。
 
-若要检查系统时钟，在同一环境下最后运行 `SystemClockProbe`。模拟器需安装 AOSP 时钟并允许它发送通知，预先没有已开启的其他闹钟。探针会通过「前往时钟」建立一个真实的一次性闹钟，输出目标时间，核对闹钟的归属和时间。
+检查系统时钟时，模拟器需安装 AOSP 时钟并允许它发送通知，预先没有已开启的其他闹钟。先用 `ClockFallbackProbe` 模拟拒绝创建闹钟和显示闹钟列表的调用。探针检查是否仍能从应用入口打开真实时钟，并确认没有新建闹钟。最后运行 `SystemClockProbe`，通过「前往时钟」建立一个真实的一次性闹钟，输出目标时间，核对闹钟的归属和时间。
 
 ```bash
+adb shell am instrument -w ahnu.timetable.probes/ahnu.timetable.ClockFallbackProbe
 adb shell am instrument -w -e soon true ahnu.timetable.probes/ahnu.timetable.SystemClockProbe
 ```
 
@@ -45,7 +52,7 @@ adb shell am instrument -w -e soon true ahnu.timetable.probes/ahnu.timetable.Sys
 
 ### 在系统安装器中复测更新
 
-仅在隔离、断网的 Android 13 AOSP 模拟器中运行。下列脚本用同一份当前源码和调试签名，生成模拟的 `0.6.2` 和 `0.6.3`。测试包名以 `.lab` 结尾，与正式包和 `.dev` 分离。探针在自己的进程内模拟 GitHub HTTPS 响应，Android 仍会实际检查并安装新版 APK。
+仅在隔离、断网的 Android 13 AOSP 模拟器中运行。下列脚本使用相同的调试签名，生成 `0.6.5` 和 `0.6.6` 测试包。默认用当前源码模拟旧版。若需验证真实的旧版代码，先把环境变量 `AHNU_LAB_OLD_SRC` 指向旧版的 `app/src` 目录，例如提交 `df39a81` 的独立工作树。测试包名以 `.lab` 结尾，与正式包和 `.dev` 分离。探针在自己的进程内模拟 GitHub HTTPS 响应，Android 仍会实际检查并安装新版 APK。
 
 ```bash
 bash tests/build_probes.sh --update-lab
@@ -61,7 +68,7 @@ adb shell am instrument -w -e phase download "$probe"
 adb shell am instrument -w -e phase install "$probe"
 ```
 
-在系统安装器的提示中确认更新，等待系统报告安装成功，点「完成」退出安装器。关闭测试包的安装权限，再验证版本、日程保留及缓存清理。
+在系统安装器的提示中确认更新，等待系统报告安装成功，点「完成」退出安装器。关闭测试包的安装权限，再验证版本、本机课表、勾选范围、手动考试、课前提醒、系统时钟偏好、两类通知方式及缓存清理。
 
 ```bash
 adb shell am instrument -w -e phase verify "$probe"

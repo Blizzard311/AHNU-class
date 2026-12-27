@@ -117,7 +117,7 @@ public final class PlannerProbe extends Instrumentation {
         exists("林知夏，欢迎回来");
         check(!screen.calendarAccess(),"no calendar access");
         check(screen.ui.book.all.size()==69,"full 69 after migrating selective export");
-        tap("日历与 ICS");exists("写入日历 · 51");exists("3 / 4 门");
+        tap("写入日历");exists("写入 51 次课");exists("3 / 4 门");
         press("返回");exists("全部课程");tap("全部课程");exists("示例物流课");exists("免听");exists("网课");
         tap("示例物流课");check(await(()->dialog("18 次课")!=null),"all past lessons");click("关闭");press("返回");
         runOnMainSync(()->screen.ui.pickDay(day));exists("大学英语");

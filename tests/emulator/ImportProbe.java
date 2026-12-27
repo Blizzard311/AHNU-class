@@ -121,30 +121,30 @@ public final class ImportProbe extends Instrumentation {
             check(!screen.calendarAccess(),"calendar denied");
             check(await(()->has("从教务系统导入")),"empty home");
             runOnMainSync(()->screen.ui.receive("collected",MainActivity.json("text",PAGE,"student","林知夏","monday",term.toString()),null));
-            check(await(()->has("日历与 ICS")),"local first");tap("日历与 ICS");
+            check(await(()->has("写入日历")),"local first");tap("写入日历");
             check(await(()->has("4 / 4 门")&&screen.ui.data.warnings.isEmpty()),"initial counts");
             tap("整学期");tap("选择课程");tap("大学英语");tap("选择课程");
-            check(await(()->has("3 / 4 门")&&has("写入日历 · 52")),"whole course deselected");
-            tap("08:00");check(await(()->has("写入日历 · 51")),"one date removed");
+            check(await(()->has("3 / 4 门")&&has("写入 52 次课")),"whole course deselected");
+            tap("08:00");check(await(()->has("写入 51 次课")),"one date removed");
             return;
         }
         if(phase.equals("archive")){
-            check(await(()->has("日历与 ICS")&&screen.ui.book.all.size()==69),"archived local term");
-            tap("日历与 ICS");check(await(()->has("写入日历 · 51")&&has("3 / 4 门")),"archived exclusions");
+            check(await(()->has("写入日历")&&screen.ui.book.all.size()==69),"archived local term");
+            tap("写入日历");check(await(()->has("写入 51 次课")&&has("3 / 4 门")),"archived exclusions");
             press("返回");
-            check(await(()->has("日历与 ICS")&&!has("继续核对")&&screen.ui.book.all.size()==69&&screen.ui.book.all.stream().allMatch(x->x.id<0)),"back preserves full schedule");
+            check(await(()->has("写入日历")&&!has("继续核对")&&screen.ui.book.all.size()==69&&screen.ui.book.all.stream().allMatch(x->x.id<0)),"back preserves full schedule");
             press("设置");tap("清除本机课表");
             check(await(()->dialog("清除课表")!=null),"privacy prompt");clickDialog("清除课表");
-            check(await(()->screen.ui.data==null&&!has("日历与 ICS")&&!has("继续核对")),"local copy cleared");
+            check(await(()->screen.ui.data==null&&!has("写入日历")&&!has("继续核对")),"local copy cleared");
             check(!screen.getSharedPreferences("local_course",0).contains("copy"),"archive deleted");
             Map<String,Long> records=db.owned(term);
             check(records.size()==51,"clear preserved calendar");
             assertTestOnly(term,records);
             db.remove(term,records);check(db.owned(term).isEmpty(),"test cleanup");
-            press("设置");tap("清除欢迎语姓名");
+            press("设置");tap("清除首页姓名");
             return;
         }
-        check(await(()->has("日历与 ICS")&&has("林知夏，欢迎回来")&&screen.ui.book.all.size()==69),"local weekly view");
+        check(await(()->has("写入日历")&&has("林知夏，欢迎回来")&&screen.ui.book.all.size()==69),"local weekly view");
         check(screen.ui.book.all.stream().noneMatch(e->e.title.contains("高等数学")||e.id>=0),"local only");
         if(phase.equals("resume")){
             check(!screen.calendarAccess(),"no permission needed");
@@ -152,22 +152,22 @@ public final class ImportProbe extends Instrumentation {
             check(await(()->has("中国近现代史纲要")&&imageLoaded(screen.ui.panel)),"offline day");
             waitForIdleSync();capture("local60.png");
         }
-        tap("日历与 ICS");
-        check(await(()->has("写入日历 · 51")&&has("3 / 4 门")&&!has("78/85")),"scope, schedule and exclusions");
+        tap("写入日历");
+        check(await(()->has("写入 51 次课")&&has("3 / 4 门")&&!has("78/85")),"scope, schedule and exclusions");
         if(phase.equals("resume")){
             runOnMainSync(()->screen.ui.setMonday(term.plusWeeks(1)));
-            check(await(()->screen.ui.data.monday.equals(term.plusWeeks(1))&&has("写入日历 · 51")),"rebase stored rows");
+            check(await(()->screen.ui.data.monday.equals(term.plusWeeks(1))&&has("写入 51 次课")),"rebase stored rows");
             runOnMainSync(()->screen.ui.setMonday(term));
-            check(await(()->screen.ui.data.monday.equals(term)&&has("写入日历 · 51")),"rebase back");
+            check(await(()->screen.ui.data.monday.equals(term)&&has("写入 51 次课")),"rebase back");
             runOnMainSync(()->screen.ui.receive("collected",MainActivity.json("text","无效的网页","monday","2027-02-22"),null));
             check(await(()->dialog("请检查后重试")!=null),"invalid replacement rejected");
             clickDialog("知道了");return;
         }
         check(phase.equals("save")&&db.owned(term).isEmpty(),"empty device calendar");
-        tap("写入日历 · 51");
+        tap("写入 51 次课");
         check(await(()->dialog("写入 51 次课？")!=null),"confirm after relaunch");
         clickDialog("写入日历");check(await(()->dialog("日历已更新")!=null),"actual write");
-        clickDialog("完成");check(await(()->has("日历与 ICS")&&screen.ui.book.all.size()==69),"review complete");
+        clickDialog("完成");check(await(()->has("写入日历")&&screen.ui.book.all.size()==69),"review complete");
         check(db.owned(term).size()==51,"saved size");
     }
     @Override public void onStart(){
@@ -189,14 +189,14 @@ public final class ImportProbe extends Instrumentation {
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             check(await(()->find(screen.ui.panel,"从教务系统导入")!=null&&imageLoaded(screen.ui.panel)),"empty home");
             runOnMainSync(()->screen.ui.receive("collected",MainActivity.json("text",PAGE,"student","林知夏","monday",term.toString()),null));
-            check(await(()->has("林知夏，欢迎回来")&&has("日历与 ICS")),"local greeting");
-            tap("日历与 ICS");check(await(()->has("示例物流课")),"all courses");
+            check(await(()->has("林知夏，欢迎回来")&&has("写入日历")),"local greeting");
+            tap("写入日历");check(await(()->has("示例物流课")),"all courses");
             check(await(()->find(screen.ui.panel,"网课 2 门")!=null&&find(screen.ui.panel,"免听")!=null&&find(screen.ui.panel,"重修")!=null),"labels");
             check(await(()->find(screen.ui.panel,"18 次课")!=null&&find(screen.ui.panel,"10月30日")!=null),"last day");
             check(await(()->find(screen.ui.panel,"4 / 4 门")!=null&&screen.ui.data.warnings.isEmpty()),"default selection");
             check(await(()->imageLoaded(screen.ui.panel)),"cover loaded");
             waitForIdleSync();capture("review60.png");
-            tap("写入日历 · 6");
+            tap("写入 6 次课");
             check(await(()->dialog("写入 6 次课？")!=null && dialog("提前 20 分钟提醒")!=null),"write confirmation");
             check(await(()->dialog("仅处理")==null&&dialog("未勾选的日程")==null &&dialog("更新 0 次")==null),"concise confirmation");
             waitForIdleSync();capture("confirm60.png");
@@ -206,11 +206,11 @@ public final class ImportProbe extends Instrumentation {
             check(await(()->dialog("总课时 34，已安排 36")!=null&&dialog("教学楼1703")!=null&&dialog("周老师")!=null),"details");
             waitForIdleSync();capture("past60.png");
             runOnMainSync(()->dialog("关闭").performClick());
-            tap("整学期");check(await(()->find(screen.ui.panel,"写入日历 · 69")!=null),"all occurrences except exempt and online");
+            tap("整学期");check(await(()->find(screen.ui.panel,"写入 69 次课")!=null),"all occurrences except exempt and online");
             tap("选择课程");check(await(()->find(screen.ui.panel,"总课时 34，已安排 36")!=null),"hour counts");
             check(await(()->count(screen.ui.panel,"高等数学")==1&&find(screen.ui.panel,"78/85")==null),"only one read-only exempt row");
-            tap("全不选");check(await(()->has("写入日历 · 0")),"empty list");
-            tap("全选");check(await(()->has("写入日历 · 69")&&has("4 / 4 门")),"select all skips exempt");
+            tap("取消全选");check(await(()->has("请先选课")),"empty list");
+            tap("全选");check(await(()->has("写入 69 次课")&&has("4 / 4 门")),"select all skips exempt");
             tap("选择课程");
             Schedule model=Schedule.parse(PAGE,term);
             Map<String,CourseCalendar.TimeRange> times=new java.util.HashMap<>();
@@ -231,8 +231,8 @@ public final class ImportProbe extends Instrumentation {
             runOnMainSync(()->screen.ui.pickDay(LocalDate.of(2026,12,14)));
             check(await(()->find(screen.ui.panel,"大学英语")!=null&&imageLoaded(screen.ui.panel)),"week and campus image");
             waitForIdleSync();capture("home60.png");
-            press("设置");check(await(()->find(screen.ui.panel,"清除欢迎语姓名")!=null),"privacy setting");
-            tap("清除欢迎语姓名");check(await(()->screen.greetingName().isEmpty()),"name cleared");
+            press("设置");check(await(()->find(screen.ui.panel,"清除首页姓名")!=null),"privacy setting");
+            tap("清除首页姓名");check(await(()->screen.greetingName().isEmpty()),"name cleared");
             press("返回");check(await(()->find(screen.ui.panel,"林知夏")==null),"cleared in home");
             press("设置");tap("清除本机课表");
             check(await(()->dialog("清除课表")!=null),"local cleanup dialog");

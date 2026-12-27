@@ -121,19 +121,42 @@ public class CalendarEdgeTest {
         assertEquals(now.alerts,store.inspect(saved,moved).before.get(CalendarStore.PREFIX+selected.get(0).id).alerts);
     }
 
+    @Test public void calendarReviewCountsOnlyNewLessonsAndRequiresConfirmation()throws Exception{
+        store.removeOne(store.agenda().all.get(0));
+        long kept=store.agenda().all.get(0).id;
+        try(ActivityController<MainActivity> ctrl=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity a=ctrl.get();flush(a);read(a,COURSES,monday);
+            tap(a.ui.panel,"写入日历");
+            assertEquals(1,store.agenda().all.size());
+            tap(a.ui.panel,"写入 2 次课");
+            if(!BellSchedule.suggested(monday).published())answer(DialogInterface.BUTTON_POSITIVE);
+            flush(a);
+            View review=org.robolectric.shadows.ShadowDialog.getLatestDialog().getWindow().getDecorView();
+            assertNotNull(find(review,"写入 1 次课？"));
+            assertEquals(1,store.agenda().all.size());
+            tap(review,"写入日历");flush(a);
+            assertEquals(2,store.agenda().all.size());
+            assertEquals(kept,store.agenda().all.get(1).id);
+            answer(DialogInterface.BUTTON_NEGATIVE);
+            tap(a.ui.panel,"写入日历");tap(a.ui.panel,"写入 2 次课");flush(a);
+            assertNotNull(find(org.robolectric.shadows.ShadowDialog.getLatestDialog().getWindow().getDecorView(),"所选课次已是最新"));
+            answer(DialogInterface.BUTTON_POSITIVE);
+            assertEquals(2,store.agenda().all.size());
+        }
+    }
     @Test public void calendarDefaultAndExistingReminderSyncAreIndependent()throws Exception{
         try(ActivityController<MainActivity> ctrl=Robolectric.buildActivity(MainActivity.class).setup()){
             MainActivity a=ctrl.get();flush(a);
             read(a,COURSES,monday);
             tap(a.ui.panel,"设置");
-            tap(a.ui.panel,"新导入与 ICS 提醒");
+            tap(a.ui.panel,"新课程提醒");
             select("提前 10 分钟");
             assertEquals(10,new org.json.JSONObject(a.getSharedPreferences("options",0).getString("options","{}")).getInt("reminder"));
             assertEquals(2,store.alertChanges(monday,10,0).size()); // changing the default did not change the provider
-            tap(a.ui.panel,"同步已写入课次提醒");flush(a);
+            tap(a.ui.panel,"更新已有课程的提醒");flush(a);
             answer(DialogInterface.BUTTON_NEGATIVE);flush(a);
             assertEquals(2,store.alertChanges(monday,10,0).size());
-            tap(a.ui.panel,"同步已写入课次提醒");flush(a);
+            tap(a.ui.panel,"更新已有课程的提醒");flush(a);
             answer(DialogInterface.BUTTON_POSITIVE);flush(a);
             assertEquals(0,store.alertChanges(monday,10,0).size());
             assertEquals(2,store.agenda().all.size()); // no duplicate events
@@ -155,7 +178,7 @@ public class CalendarEdgeTest {
             assertEquals("期中考试",a.ui.book.all.get(0).title);
             assertEquals(2,store.agenda().all.size());
             tap(a.ui.panel,"设置");
-            tap(a.ui.panel,"查看已写入的课次");
+            tap(a.ui.panel,"查看已写入的课程");
             flush(a);
             assertEquals(2,a.ui.book.all.size());
             assertTrue(a.ui.book.all.get(0).id>0);
@@ -172,7 +195,7 @@ public class CalendarEdgeTest {
             View panel=a.ui.panel;
             assertTrue(a.calendarAccess());
             assertEquals(2,a.ui.book.all.size());
-            tap(panel,"日历与 ICS");
+            tap(panel,"写入日历");
             tap(panel,"返回");
             assertEquals(2,a.ui.book.all.size());
             assertTrue(a.ui.book.all.stream().allMatch(x -> x.id<0));

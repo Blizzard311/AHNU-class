@@ -7,6 +7,7 @@ tools="$ANDROID_HOME/build-tools/${BUILD_TOOLS_VERSION:-34.0.0}"
 key="${ANDROID_USER_HOME:-$HOME/.android}/debug.keystore"
 mkdir -p build/probes
 out=$(mktemp -d "$PWD/build/probes/pack.XXXXXXXX")
+trap 'rm -rf -- "$out"' EXIT
 app=app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes
 package=ahnu.timetable.probes
 target=io.github.blizzard311.kexu.mobile.dev
@@ -14,7 +15,7 @@ sources=(tests/emulator/*Probe.java)
 assets=()
 apk=build/probes/probes.apk
 if [[ "${1:-}" == "--update-lab" ]]; then
-    # Two copies of the current sources with fixed, synthetic, independently installed versions.
+    # By default both variants use current sources. Optionally replay the actual prior source tree.
     # Only this test project changes the package name. It never builds the real release variant.
     target=io.github.blizzard311.kexu.mobile.lab
     package=ahnu.timetable.updatelab
@@ -24,8 +25,15 @@ if [[ "${1:-}" == "--update-lab" ]]; then
     sed "s/include ':app'/include ':older', ':newer'/" settings.gradle > "$out/settings.gradle"
     for build in older newer; do
         mkdir -p "$out/$build"
-        ln -s "$PWD/app/src" "$out/$build/src"
-        if [[ "$build" == older ]]; then version=0.6.2; code=10; else version=0.6.3; code=11; fi
+        src="$PWD/app/src"
+        if [[ "$build" == older ]]; then
+            version=0.6.5; code=13
+            if [[ -n "${AHNU_LAB_OLD_SRC:-}" ]]; then src=$(cd "$AHNU_LAB_OLD_SRC" && pwd); fi
+        else
+            version=0.6.6; code=14
+        fi
+        test -s "$src/main/AndroidManifest.xml"
+        ln -s "$src" "$out/$build/src"
         sed -E -e 's/applicationIdSuffix ".dev"/applicationIdSuffix ".lab"/' \
             -e "s/versionCode [0-9]+/versionCode $code/" \
             -e "s/versionName '.*'/versionName '$version'/" app/build.gradle > "$out/$build/build.gradle"

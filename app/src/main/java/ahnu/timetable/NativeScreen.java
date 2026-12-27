@@ -27,7 +27,7 @@ final class NativeScreen {
     boolean dark;
     int bg,ink,card,muted,accent,soft,red,line;
     static final int PRIMARY=0xff345caa,WHITE=0xffffffff;
-    private int stage=0,prev=0,minutes=20,limit=24;
+    private int stage=0,minutes=20,limit=24;
     private LocalDate monday=LocalDate.of(2026,8,31);
     private JSONObject clocks=new JSONObject(),years=new JSONObject();
     private BellSchedule bells=BellSchedule.suggested(monday);
@@ -41,7 +41,12 @@ final class NativeScreen {
     private long shownAt;
     long nextRefresh;
     private boolean calendarError;
-    private int returnY;
+    private static final class Page {
+        final int index,y;
+        final LocalDate day;
+        Page(int index,int y,LocalDate day){this.index=index;this.y=y;this.day=day;}
+    }
+    private final Deque<Page> history=new ArrayDeque<>();
     private LocalDate displayed;
     private final ImportDate importDate=new ImportDate();
     private int subtext,divider,clay,apricot,sage,leaf;
@@ -234,7 +239,7 @@ final class NativeScreen {
                         .setMessage(summary+"。"+(oldStart>0?"\n\n"+o.optString("oldText"):"\n在系统日历中查看「"+CalendarStore.LABEL+"」。"))
                         .setNegativeButton("完成",null)
                         .setPositiveButton("查看日历",(d,w)->a.action(json("action","calendar","time",o.optLong("time"))));
-                    if(oldStart>0)result.setNeutralButton("查看旧课",(d,w)->calendarView(Agenda.day(oldStart)));
+                    if(oldStart>0)result.setNeutralButton("查看旧课程",(d,w)->calendarView(Agenda.day(oldStart)));
                     result.show();
                 }
                 break;
@@ -264,6 +269,28 @@ final class NativeScreen {
         v.setTypeface(Typeface.create("sans-serif",bold?Typeface.BOLD:Typeface.NORMAL));
         v.setGravity(Gravity.CENTER_VERTICAL);v.setIncludeFontPadding(false);v.setLineSpacing(dp(2),1);
         return v;
+    }
+    private int contentWidth(){
+        return a.getResources().getDisplayMetrics().widthPixels-body.getPaddingLeft()-body.getPaddingRight();
+    }
+    // Keep dates, times and labels intact when the system font is enlarged.
+    private void labelAndValue(LinearLayout row,TextView label,View value,int available){
+        if(value==null){grow(row,label);return;}
+        int unbounded=View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED);
+        value.measure(unbounded,unbounded);
+        if(label.getPaint().measureText(label.getText().toString())+dp(16)+value.getMeasuredWidth()>available){
+            LinearLayout lines=col();
+            lines.addView(label);space(lines,4);lines.addView(value);grow(row,lines);
+        }else{
+            grow(row,label);gap(row,10);row.addView(value);
+        }
+    }
+    private TextView fitTitle(TextView t){
+        t.setMaxLines(1);t.setHorizontallyScrolling(false);
+        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        t.setAutoSizeTextTypeUniformWithConfiguration(dp(13),Math.max(dp(13)+1,Math.round(t.getTextSize())),1,
+            android.util.TypedValue.COMPLEX_UNIT_PX);
+        return t;
     }
     TextView button(String label,int size,int color,int fill,Runnable onClick){
         TextView t=text(label,size,color,true);t.setGravity(Gravity.CENTER);
@@ -307,26 +334,41 @@ final class NativeScreen {
     }
     private void title(String s,String action,Runnable fn){
         space(body,10);LinearLayout r=row();
-        TextView name=text(s,17,ink,true);name.setMinHeight(dp(48));grow(r,name);
-        if(fn!=null)r.addView(button(action,14,accent,0,fn));
-        else if(action!=null)r.addView(text(action,12,muted,false));
+        TextView name=text(s,17,ink,true);
+        TextView side=fn!=null?button(action,14,accent,0,fn):action==null?null:text(action,12,muted,false);
+        if(side!=null&&name.getPaint().measureText(s)+dp(12)+side.getPaint().measureText(action)
+                +side.getPaddingLeft()+side.getPaddingRight()>contentWidth()){
+            r.setOrientation(LinearLayout.VERTICAL);
+            r.setPadding(0,dp(6),0,fn==null?dp(10):0);
+            r.addView(name);
+            if(fn==null)space(r,3);
+            r.addView(side);
+        }else{
+            name.setMinHeight(dp(48));grow(r,name);
+            if(side!=null)r.addView(side);
+        }
         body.addView(r);
     }
-    private void go(int target){
-        if(target>=2){prev=stage;returnY=scroll.getScrollY();}
+    private void go(int target){go(target,viewing);}
+    private void go(int target,LocalDate day){
+        if(target==0)history.clear();
+        else if(target!=stage)history.push(new Page(stage,scroll.getScrollY(),viewing));
         if(target!=3)ruleDate=null;
-        stage=target;draw();
+        viewing=day;stage=target;draw();
     }
     boolean back(){
         if(busy)return true;
         if(stage==0)return false;
-        if(stage==6){viewing=null;go(0);return true;}
-        if(stage>=2){go(prev);ScrollView current=scroll;int y=returnY;current.post(()->current.scrollTo(0,y));}
-        else{
-            // Looking at the saved term must not replace the calendar week with a new draft.
-            if(archived!=null&&archived==data){data=null;choosing=adjusting=showFinished=false;limit=24;}
-            go(0);
+        if(stage==1&&archived!=null&&archived==data){
+            data=null;choosing=adjusting=showFinished=false;limit=24;
         }
+        boolean leavingCalendar=stage==6;
+        Page previous=history.poll();
+        if(previous==null){go(0);return true;}
+        stage=previous.index;viewing=previous.day;ruleDate=null;draw();
+        ScrollView current=scroll;
+        current.post(()->current.scrollTo(0,previous.y));
+        if(leavingCalendar)a.refreshHome();
         return true;
     }
     void redraw(){
@@ -338,35 +380,42 @@ final class NativeScreen {
             TextView loading=text("正在打开本机课表…",15,muted,false);
             loading.setGravity(Gravity.CENTER);panel.addView(loading,-1,-1);return;
         }
-        rebuild();trackTime();a.rearm();
+        rebuild();trackTime();
         scroll=new ScrollView(a);scroll.setVerticalScrollBarEnabled(false);scroll.setFillViewport(true);
-        body=col();int side=Math.max(dp(20),(a.getResources().getDisplayMetrics().widthPixels-dp(560))/2);
-        body.setPadding(side,dp(9),side,dp(24));scroll.addView(body,new ScrollView.LayoutParams(-1,-2));
+        body=col();int side=Math.max(dp(16),(a.getResources().getDisplayMetrics().widthPixels-dp(560))/2);
+        body.setPadding(side,stage>=2?dp(4):dp(8),side,dp(24));scroll.addView(body,new ScrollView.LayoutParams(-1,-2));
         panel.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         LinearLayout top=row();
         if(stage==1){
             CampusArt cover=new CampusArt(a,a.photos,false,dark,true);
             top.setMinimumHeight(dp(82));top.setPadding(dp(1),dp(10),dp(10),dp(10));
             cover.addView(top,-1,-2);body.addView(cover,-1,-2);
+        }else if(stage>=2){
+            // Keep navigation reachable even after scrolling a long term or reminder list.
+            top.setPadding(side-dp(7),dp(4),side-dp(7),dp(4));
+            panel.addView(top,0,new LinearLayout.LayoutParams(-1,-2));
         }else body.addView(top);
         String name=a.greetingName();
         if(stage==0){
             ImageView icon=new ImageView(a);icon.setImageResource(a.getApplicationInfo().icon);
             if(name.isEmpty()){
-                top.addView(icon,dp(32),dp(32));gap(top,10);grow(top,text(a.getString(R.string.app_name),23,ink,true));
+                top.addView(icon,dp(32),dp(32));gap(top,10);
+                grow(top,fitTitle(text(a.getString(R.string.app_name),23,ink,true)));
             }else grow(top,greeting(name,21));
             top.addView(iconAction("help","导入说明",this::help),dp(46),dp(48));
         }else{
             top.addView(iconAction("back","返回",this::back),dp(46),dp(48));
-            TextView center=text(stage==1?"日历与 ICS":stage==3?"作息时间":stage==4?"全部课程":stage==5?"提醒与闹钟":stage==6?"已写入的课次":"设置",18,ink,true);
             if(stage==1){
                 LinearLayout titles=col();
-                titles.addView(text("日历与 ICS",19,ink,true));
+                titles.addView(fitTitle(text(a.getString(R.string.write_calendar),19,ink,true)));
                 space(titles,5);
                 LinearLayout status=row();status.addView(new Glyph(a,"check",clay),dp(15),dp(15));gap(status,3);
-                grow(status,text("勾选只影响写入和导出",12,clay,false));titles.addView(status);
+                grow(status,text("选课后确认",12,clay,false));titles.addView(status);
                 grow(top,titles);
-            }else{center.setGravity(Gravity.CENTER);grow(top,center);}
+            }else{
+                TextView center=text(stage==3?"作息时间":stage==4?"全部课程":stage==5?"提醒与闹钟":stage==6?"已写入的课程":"设置",18,ink,true);
+                center.setGravity(Gravity.CENTER);grow(top,fitTitle(center));
+            }
         }
         if(stage<2){
             View settings=iconAction("settings","设置",()->go(2));
@@ -376,15 +425,17 @@ final class NativeScreen {
             }
             top.addView(settings,dp(46),dp(48));
         }
+        else if(stage==5)top.addView(iconAction("add","添加提醒",this::addItem),dp(46),dp(48));
         else gap(top,46);
-        space(body,12);
+        if(stage<2)space(body,10);
         if(stage==0)home();else if(stage==1)preview(side);else if(stage==3)seasons();else if(stage==4)courses();else if(stage==5)reminderPage();else if(stage==6)calendarWeek();else settings();
+        // The phone clock card can bring the next refresh forward while rendering.
+        a.rearm();
         if(canPrompt())panel.post(a.updates::showPending);
     }
     private TextView greeting(String name,int size){
         TextView t=text(name+"，欢迎回来",size,ink,true);
-        t.setSingleLine(true);t.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        t.setAutoSizeTextTypeUniformWithConfiguration(13,size,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+        fitTitle(t);
         t.setMinHeight(dp(size>18?44:24));return t;
     }
     private void help(){guide(false);}
@@ -435,7 +486,7 @@ final class NativeScreen {
         CampusArt hero=new CampusArt(a,a.photos,stone,dark);
         int width=Math.min(dp(560),a.getResources().getDisplayMetrics().widthPixels-2*dp(20));
         int height=Math.max(dp(stone?160:190),Math.min(dp(stone?235:285),Math.round(width*(stone?.49f:.62f))));
-        if(compact)height=Math.min(dp(194),Math.max(dp(148),Math.round(width*.445f)));
+        if(compact)height=Math.min(dp(178),Math.max(dp(132),Math.round(width*.405f)));
         if(a.getResources().getConfiguration().fontScale>1.18f)height+=dp(40);
         if(a.getResources().getConfiguration().fontScale>1.55f)height+=dp(48);
         if(!stone){
@@ -455,12 +506,11 @@ final class NativeScreen {
         }
         TextView heroTitle=text(title,stone?23:compact?26:29,WHITE,true);
         heroTitle.setShadowLayer(dp(5),0,dp(1),0x66001329);
-        heroTitle.setSingleLine(true);
-        heroTitle.setAutoSizeTextTypeUniformWithConfiguration(16,stone?23:compact?26:29,1,android.util.TypedValue.COMPLEX_UNIT_SP);
-        labels.addView(heroTitle);space(labels,5);
+        // SingleLine enables horizontal scrolling, which defeats width-based auto-sizing.
+        labels.addView(fitTitle(heroTitle));space(labels,5);
         TextView subline=text(sub,13,0xfff3f8ff,false);
         subline.setShadowLayer(dp(4),0,dp(1),0x65001329);
-        labels.addView(subline);grow(lower,labels);
+        labels.addView(stone?subline:fitTitle(subline));grow(lower,labels);
         if(!stone){
             LinearLayout season=row();season.setGravity(Gravity.CENTER);season.setPadding(dp(10),dp(8),dp(10),dp(8));
             season.setBackground(shape(0xba3d3542,20));
@@ -497,7 +547,13 @@ final class NativeScreen {
         LinearLayout button=col();button.setBackground(shape(fill,18));button.setGravity(Gravity.CENTER);
         button.setPadding(dp(2),dp(12),dp(2),dp(12));
         button.addView(new Glyph(a,glyph,color),dp(23),dp(23));space(button,6);
-        TextView t=text(label,13,color,true);t.setGravity(Gravity.CENTER);button.addView(t);
+        TextView t=text(label,13,color,true);t.setGravity(Gravity.CENTER);
+        // Size all three captions against the longest one so their baselines stay aligned.
+        float available=(contentWidth()-dp(16))/3f-dp(7);
+        float longest=t.getPaint().measureText("提醒与闹钟");
+        if(longest>available&&available>0)t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,
+                Math.max(dp(12),t.getTextSize()*available/longest));
+        button.addView(t);
         tap(button,action);grow(parent,button);
     }
     private void review(){
@@ -506,14 +562,14 @@ final class NativeScreen {
     boolean readingCalendar(){return stage==6;}
     void calendarView(LocalDate day){
         if(!a.calendarAccess()){say("请先允许读取手机日历");return;}
-        viewing=day;go(6);a.refreshHome();
+        go(6,day);a.refreshHome();
     }
     private void calendarWeek(){
         if(!a.calendarAccess()){hint("请在系统设置中允许 AHNU-class 访问日历");return;}
         if(calendarError){warning("暂时无法读取手机日历");return;}
         week();
         hint("这里仅显示 AHNU-class 直接写入手机日历的课次。移除日历记录不影响本机课表。");
-        body.addView(button("打开系统日历",14,accent,soft,()->a.action(json("action","calendar"))));
+        body.addView(button("打开手机日历",14,accent,soft,()->a.action(json("action","calendar"))));
     }
     private void home(){
         if(displayed.equals(viewing))viewing=null;
@@ -535,13 +591,14 @@ final class NativeScreen {
         }
         if(!book.all.isEmpty()||catalog()!=null)week();
         if(catalog()!=null){
-            space(body,14);
-            LinearLayout actions=row();body.addView(actions);
-            grow(actions,button("更新课表",15,accent,card,()->openPortal(false)));
-            gap(actions,10);grow(actions,button("日历与 ICS",15,accent,card,this::review));
+            LinearLayout actions=row();
+            actions.setPadding(body.getPaddingLeft(),dp(8),body.getPaddingRight(),dp(10));
+            grow(actions,fitTitle(button("更新课表",15,accent,card,()->openPortal(false))));
+            gap(actions,10);grow(actions,fitTitle(button(a.getString(R.string.write_calendar),15,WHITE,mainButton(),this::review)));
+            panel.addView(actions,-1,-2);
         }else if(!a.calendarAccess()){
             space(body,12);
-            body.addView(button("查看以前写入的日历",14,accent,card,()->{busy=true;a.action(json("action","readCalendar"));}));
+            body.addView(button("查看日历里的课程",14,accent,card,()->{busy=true;a.action(json("action","readCalendar"));}));
         }
         title("学期与作息",semester(),null);
         LinearLayout term=surface();
@@ -579,11 +636,14 @@ final class NativeScreen {
         LinearLayout heading=row();body.addView(heading);
         String month=day.getYear()==displayed.getYear()?day.getMonthValue()+" 月":day.getYear()+" 年 "+day.getMonthValue()+" 月";
         if(usingLocal&&catalog()!=null){
-            LinearLayout label=row();label.addView(text(month,17,ink,true));gap(label,8);
-            if(a.getResources().getConfiguration().fontScale<1.3f&&a.getResources().getConfiguration().screenWidthDp>=340)
+            LinearLayout label=row();TextView caption=fitTitle(text(month,17,ink,true));
+            if(a.getResources().getConfiguration().fontScale<1.3f&&a.getResources().getConfiguration().screenWidthDp>=360&&
+                day.getYear()==displayed.getYear()){
+                label.addView(caption);gap(label,8);
                 label.addView(tag("本机课表",clay,apricot));
+            }else grow(label,caption);
             grow(heading,label);
-        }else grow(heading,text(month,17,ink,true));
+        }else grow(heading,fitTitle(text(month,17,ink,true)));
         if(viewing!=null)heading.addView(button("回今天",13,accent,0,()->pickDay(displayed)));
         else heading.addView(text(book.weekCount(day)==0?"本周暂无记录":"本周 "+book.weekCount(day)+" 项",13,muted,false));
         gap(heading,4);
@@ -601,8 +661,12 @@ final class NativeScreen {
             label.setGravity(Gravity.CENTER);cell.addView(label);
             space(cell,4);
             TextView num=text(Integer.toString(d.getDayOfMonth()),16,selected?WHITE:today?accent:ink,true);
-            num.setGravity(Gravity.CENTER);num.setSingleLine(true);
-            num.setAutoSizeTextTypeUniformWithConfiguration(10,16,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+            num.setGravity(Gravity.CENTER);
+            // Size every date against two digits so adjacent days stay distinct and aligned.
+            float available=(contentWidth()-strip.getPaddingLeft()-strip.getPaddingRight())/7f-dp(8);
+            float pair=num.getPaint().measureText("88");
+            if(pair>available&&available>0)num.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,
+                Math.max(dp(12),num.getTextSize()*available/pair));
             cell.addView(num);
             space(cell,5);
             View dot=new View(a);dot.setBackground(shape(count==0?0:selected?0xffffdc92:accent,3));
@@ -684,10 +748,12 @@ final class NativeScreen {
             if(entry!=null)showEntry(entry);
             return;
         }
-        new AlertDialog.Builder(a).setTitle(item.title).setMessage(message)
+        AlertDialog.Builder info=new AlertDialog.Builder(a).setTitle(item.title).setMessage(message)
                 .setNegativeButton("关闭",null)
-                .setNeutralButton("移除此课次",(d,w)->{busy=true;a.removeOne(item);})
-                .setPositiveButton("在日历中查看",(d,w)->a.action(json("action","calendar","time",item.start))).show();
+                .setNeutralButton("从日历移除",(d,w)->{busy=true;a.removeOne(item);})
+                .setPositiveButton("在日历中查看",(d,w)->a.action(json("action","calendar","time",item.start)));
+        if(item.start>System.currentTimeMillis())info.setView(systemClockAction(item.start,"设系统闹钟",item.title,false));
+        info.show();
     }
     private void pickSwitch(boolean winter){
         LocalDate initial=winter?bells.winter:bells.summer;
@@ -722,7 +788,7 @@ final class NativeScreen {
         LinearLayout table=surface();
         timeRow(table,"节次","夏令时","冬令时",true);
         for(int i=1;i<=13;i++)timeRow(table,"第 "+i+" 节",period(i,false),period(i,true),false);
-        hint("每节 45 分钟。需要调整时，可在核对课表页单独修改冬令时或夏令时的连堂时间。修改后需重新写入，才能更新已有日程。");
+        hint("每节 45 分钟。需要调整时，可在写入日历页单独修改冬令时或夏令时的连堂时间。修改后需重新写入，才能更新已有日程。");
     }
     private void timeRow(LinearLayout box,String label,String s,String w,boolean header){
         if(!header)divide(box);
@@ -801,7 +867,8 @@ final class NativeScreen {
         int tone=hour<12?accent:hour<18?clay:dark?0xffcbb8ef:0xff72528d;
         int stripe=hour<12?(dark?0xff7fa0df:0xff96b1e2):hour<18?0xffeea577:0xffc1a6db;
         LinearLayout stack=col();
-        stack.addView(text(from,16,past?muted:tone,true));space(stack,4);stack.addView(text(to,13,muted,false));
+        stack.addView(fitTitle(text(from,16,past?muted:tone,true)));space(stack,4);
+        stack.addView(fitTitle(text(to,13,muted,false)));
         r.addView(stack,dp(Math.min(82,Math.max(59,Math.round(52*a.getResources().getConfiguration().fontScale)))),-2);View marker=new View(a);marker.setBackground(shape(past?divider:active?tone:stripe,4));
         r.addView(marker,dp(3),dp(42));gap(r,12);
     }
@@ -811,8 +878,9 @@ final class NativeScreen {
         boolean clock=symbol.equals("time"),past=title.equals("已结课");
         FrameLayout tile=new FrameLayout(a);tile.setBackground(shape(clock?apricot:past?leaf:soft,11));
         tile.addView(new Glyph(a,past?"calendar":symbol,clock?clay:past?sage:accent),new FrameLayout.LayoutParams(dp(19),dp(19),Gravity.CENTER));
-        r.addView(tile,dp(32),dp(32));gap(r,10);grow(r,text(title,15,ink,true));
-        r.addView(text(detail,13,muted,false));gap(r,8);r.addView(new Glyph(a,open?"up":"down",muted),dp(16),dp(16));
+        r.addView(tile,dp(32),dp(32));gap(r,10);
+        labelAndValue(r,text(title,15,ink,true),text(detail,13,muted,false),contentWidth()-dp(30+32+10+8+16));
+        gap(r,8);r.addView(new Glyph(a,open?"up":"down",muted),dp(16),dp(16));
         tap(r,action);parent.addView(r);
     }
     private boolean finished(AhnuCourseParser.Course course,LocalDateTime now){
@@ -879,7 +947,6 @@ final class NativeScreen {
         space(body,10);LinearLayout box=surface();
         for(AhnuCourseParser.Course c:special)summaryRow(box,c,false);
         for(AhnuCourseParser.Course c:pending){
-            if(box.getChildCount()>0)divide(box);
             lineItem(box,c.title+c.tags().replace("  ·  待排",""),"暂无固定排课，授课形式未确认","待排",muted,soft,()->courseInfo(c));
         }
         if(!online.isEmpty()){
@@ -903,14 +970,14 @@ final class NativeScreen {
             if(!skipped.contains(selectionKey(r))){total++;previewed.add(r.id);}
         }
         LinearLayout tabs=row();tabs.setBackground(shape(dark?0xff343339:0xffebe6dd,18));tabs.setPadding(dp(4),dp(4),dp(4),dp(4));body.addView(tabs);
-        grow(tabs,button("未结束",14,future?accent:muted,future?card:0,()->{future=true;limit=24;remember();draw();}));
+        grow(tabs,button("剩余课程",14,future?accent:muted,future?card:0,()->{future=true;limit=24;remember();draw();}));
         grow(tabs,button("整学期",14,!future?accent:muted,!future?card:0,this::showAll));
         space(body,12);
         if(!checked)warning("切换日待核对。冬令时从 "+bells.winter+" 开始，"+bells.summer+" 起恢复夏令时。");
         for(String w:data.warnings)warning(w);
         int scheduled=data.scheduledCount();
         if(scheduled==0){
-            exceptions();hint("本次没有需要写入日历的课次。");body.addView(button("返回首页",15,WHITE,mainButton(),this::back));return;
+            exceptions();hint("没有可写入日历的课程。");body.addView(button("返回首页",15,WHITE,mainButton(),this::back));return;
         }
         LinearLayout options=surface();
         expand(options,"book","选择课程",enabled.size()+" / "+scheduled+" 门",choosing,()->{choosing=!choosing;redraw();});
@@ -918,7 +985,7 @@ final class NativeScreen {
             boolean all=enabled.size()==scheduled;
             LinearLayout select=row();
             grow(select,text("有固定排课的课程",13,muted,false));
-            select.addView(button(all?"全不选":"全选",14,accent,0,()->{enabled.clear();if(!all)for(AhnuCourseParser.Course c:data.courses)if(c.selectable())enabled.add(c.code);remember();redraw();}));
+            select.addView(button(all?"取消全选":"全选",14,accent,0,()->{enabled.clear();if(!all)for(AhnuCourseParser.Course c:data.courses)if(c.selectable())enabled.add(c.code);remember();redraw();}));
             options.addView(select);
             for(AhnuCourseParser.Course c:data.courses){
                 if(!c.selectable())continue;
@@ -926,7 +993,7 @@ final class NativeScreen {
                         ()->{flip(enabled,c.code);remember();redraw();});
             }
             int omitted=list.size()-total;
-            if(omitted>0)options.addView(button("重新勾选当前范围内的 "+omitted+" 次课",14,accent,soft,()->{
+            if(omitted>0)options.addView(button("重新选中 "+omitted+" 次课",14,accent,soft,()->{
                 for(Schedule.Row r:list)skipped.remove(selectionKey(r));
                 remember();redraw();
             }));
@@ -938,13 +1005,15 @@ final class NativeScreen {
             option(options,"日历提醒",alert(minutes),ink,this::reminders);
             for(String key:slots){
                 divide(options);
-                LinearLayout r=row();r.setMinimumHeight(dp(60));grow(r,text(seasonLabel(key),13,ink,false));
+                LinearLayout r=row();r.setMinimumHeight(dp(60));r.setPadding(0,dp(6),0,dp(6));
+                LinearLayout range=row();
                 JSONArray value=times(key);
                 for(int j=0;j<2;j++){
                     int pos=j;
-                    if(j==1)r.addView(text(" 至 ",13,muted,false));
-                    r.addView(button(value.optString(j),14,accent,soft,()->clock(key,pos)));
+                    if(j==1)range.addView(text(" 至 ",13,muted,false));
+                    range.addView(button(value.optString(j),14,accent,soft,()->clock(key,pos)));
                 }
+                labelAndValue(r,text(seasonLabel(key),13,ink,false),range,contentWidth()-dp(30));
                 options.addView(r);
             }
             TextView tip=text("冬令时和夏令时分别设置，同一节次组合共用时间。",12,muted,false);
@@ -966,10 +1035,16 @@ final class NativeScreen {
             }
         }
         if(!clashes.isEmpty())warning(clashes.size()+" 次课有时间重叠，请核对标记的课程。");
-        title("日程明细","已选 "+total+" / "+list.size()+" 次",null);
+        title("课程清单","已选 "+total+" / "+list.size()+" 次",null);
+        if(total==0&&!list.isEmpty()){
+            body.addView(button("选中这 "+list.size()+" 次课",14,accent,soft,()->{
+                for(Schedule.Row r:list)skipped.remove(selectionKey(r));
+                remember();redraw();
+            }));
+        }
         if(list.isEmpty()){
             boolean none=enabled.isEmpty();
-            if(none)hint("请在「选择课程」勾选需要写入的课程。");else hint("所选课程已全部结束，可以查看整学期的安排。");
+            if(none)hint("请先点「选择课程」，勾选要写入的课。");else hint("所选课程已全部结束，可以查看整学期的安排。");
             if(!none&&future)body.addView(button("查看整学期",14,accent,soft,this::showAll));
         }
         LocalDate last=null;
@@ -980,9 +1055,11 @@ final class NativeScreen {
                 if(last!=null)space(body,10);
                 group=surface();last=day;
                 LinearLayout date=row();date.setMinimumHeight(dp(44));group.addView(date);
-                grow(date,text(md(day)+"  "+weekday(day),14,ink,true));
-                date.addView(new Glyph(a,bells.winterOn(day)?"snow":"sun",clay),dp(14),dp(14));gap(date,5);
-                date.addView(text("第 "+r.lesson.week+" 周 · "+seasonName(bells.winterOn(day)),12,muted,false));
+                date.setPadding(0,dp(8),0,dp(8));
+                LinearLayout season=row();
+                season.addView(new Glyph(a,bells.winterOn(day)?"snow":"sun",clay),dp(14),dp(14));gap(season,5);
+                season.addView(text("第 "+r.lesson.week+" 周 · "+seasonName(bells.winterOn(day)),12,muted,false));
+                labelAndValue(date,text(md(day)+"  "+weekday(day),14,ink,true),season,contentWidth()-dp(30));
             }
             divide(group);
             JSONArray t=times(key(r));boolean take=!skipped.contains(selectionKey(r));
@@ -1001,14 +1078,20 @@ final class NativeScreen {
         if(list.size()>limit){space(body,10);body.addView(button("显示更多课次",14,accent,card,()->{limit+=32;redraw();}));}
         hint("首周周一 "+monday+"  ·  请留意节假日及临时调课。");
         LinearLayout footer=row();footer.setPadding(side,dp(10),side,dp(12));
-        TextView export=button("导出 ICS",14,clay,apricot,()->submit(false));
-        footer.addView(export,-2,dp(54));gap(footer,10);
-        TextView send=button("写入日历 · "+total,16,WHITE,mainButton(),()->submit(true));
+        TextView export=button(a.getString(R.string.export_calendar),14,clay,apricot,()->submit(false));
+        String label=total>0?a.getString(R.string.write_lessons,total):
+            list.isEmpty()&&!enabled.isEmpty()?"暂无课程":"请先选课";
+        TextView send=button(label,16,WHITE,mainButton(),()->submit(true));
+        for(TextView action:new TextView[]{export,send}){
+            action.setPadding(dp(6),dp(8),dp(6),dp(8));
+            action.setMinHeight(dp(54));fitTitle(action);
+        }
+        grow(footer,export);gap(footer,10);grow(footer,send);
         if(total==0){
             send.setEnabled(false);export.setEnabled(false);
             send.setAlpha(.45f);export.setAlpha(.45f);
         }
-        send.setMinHeight(dp(54));grow(footer,send);panel.addView(footer);
+        panel.addView(footer);
     }
     void writeDialog(String title,String bodyText,Runnable accept,Runnable decline){
         Dialog dialog=new Dialog(a);
@@ -1024,7 +1107,7 @@ final class NativeScreen {
         ScrollView viewport=new ScrollView(a);viewport.addView(message);
         shell.addView(viewport,new LinearLayout.LayoutParams(-1,-2,1));
         space(shell,20);LinearLayout actions=row();shell.addView(actions);
-        TextView cancel=button("取消",15,muted,bg,()->{}),yes=button("写入日历",15,WHITE,mainButton(),()->{});
+        TextView cancel=button("取消",15,muted,bg,()->{}),yes=button(a.getString(R.string.write_calendar),15,WHITE,mainButton(),()->{});
         cancel.setId(android.R.id.button2);yes.setId(android.R.id.button1);
         cancel.setOnClickListener(v->dialog.cancel());
         yes.setOnClickListener(v->{v.setEnabled(false);dialog.dismiss();accept.run();});
@@ -1043,7 +1126,7 @@ final class NativeScreen {
         }
         boolean same=previewed.size()==ids.length();
         for(int i=0;same&&i<ids.length();i++)same=previewed.contains(ids.optString(i));
-        if(!same){redraw();say("课次范围已随时间变化，请重新核对");return;}
+        if(!same){redraw();say("课程时间已变化，请重新核对");return;}
         if(ids.length()==0){say("请选择至少一次课");return;}
         if(!checked){
             busy=true;
@@ -1068,7 +1151,9 @@ final class NativeScreen {
             badge.addView(new Glyph(a,symbol,tint),new FrameLayout.LayoutParams(dp(20),dp(20),Gravity.CENTER));
             r.addView(badge,dp(34),dp(34));gap(r,12);
         }
-        grow(r,text(name,15,color,false));r.addView(text(value,14,muted,false));gap(r,7);
+        int available=contentWidth()-dp(30+7+15+(stage==0?46:0));
+        labelAndValue(r,text(name,15,color,false),value.isEmpty()?null:text(value,14,muted,false),available);
+        gap(r,7);
         r.addView(new Glyph(a,"next",subtext),dp(15),dp(15));
         tap(r,onTap);box.addView(r);
     }
@@ -1076,40 +1161,40 @@ final class NativeScreen {
     private void reminders(){
         int[] mins={-1,5,10,15,20,30,60};String[] items=new String[mins.length];int chosen=-1;
         for(int j=0;j<mins.length;j++){items[j]=alert(mins[j]);if(minutes==mins[j])chosen=j;}
-        new AlertDialog.Builder(a).setTitle("新增课次与 ICS 的提醒").setSingleChoiceItems(items,chosen,(d,i)->{
+        new AlertDialog.Builder(a).setTitle("新课程提前多久提醒？").setSingleChoiceItems(items,chosen,(d,i)->{
             minutes=mins[i];save();d.dismiss();redraw();
-            if(stage==2)say("已保存默认提醒，已写入的日历课次不变");
+            if(stage==2)say("已保存。已有课程的提醒保持不变");
         }).setNegativeButton("取消",null).show();
     }
     boolean canPrompt(){return !restoring&&!busy&&(stage==0||stage==2);}
     void updateReady(){if(stage==2)redraw();}
     private void settings(){
-        title("日历",null,null);LinearLayout dates=surface();
-        option(dates,"新导入与 ICS 提醒",alert(minutes),ink,this::reminders);
-        option(dates,"同步已写入课次提醒",alert(minutes),ink,()->{
+        title("手机日历",null,null);LinearLayout dates=surface();
+        option(dates,"新课程提醒",alert(minutes),ink,this::reminders);
+        option(dates,"更新已有课程的提醒",alert(minutes),ink,()->{
             busy=true;a.reviewAlerts(monday,minutes);
         });
-        option(dates,"查看已写入的课次",a.calendarAccess()?"":"需要日历权限",ink,()->{
+        option(dates,"查看已写入的课程",a.calendarAccess()?"":"需要日历权限",ink,()->{
             busy=true;a.action(json("action","viewCalendar"));
         });
-        option(dates,"打开系统日历","",ink,()->a.action(json("action","calendar")));
-        option(dates,"移除本学期已写入的课次","",red,()->{busy=true;a.action(json("action","remove","monday",monday.toString()));});
-        hint("首周为 "+monday+"。只移除「"+CalendarStore.LABEL+"」里由本应用直接写入的课程，包含旧版。手动日程会保留。");
+        option(dates,"打开手机日历","",ink,()->a.action(json("action","calendar")));
+        option(dates,"从日历移除本学期课程","",red,()->{busy=true;a.action(json("action","remove","monday",monday.toString()));});
+        hint("新课程提醒也用于导出的日历文件。要修改已有课程，请点「更新已有课程的提醒」。\n\n移除范围仅限 "+monday+" 开始的学期内，由本应用写入「"+CalendarStore.LABEL+"」的课程。手动日程会保留。");
         title("应用更新",null,null);LinearLayout release=surface();
         UpdateController updates=a.updates;
-        option(release,"检查更新",updates.current+(updates.debug?" · 开发版":""),accent,()->updates.check(false));
+        option(release,"检查更新",updates.current+(updates.debug?" · 开发版 "+updates.build:""),accent,()->updates.check(false));
         if(!updates.debug)option(release,"自动检查更新",updates.enabled()?"每天一次":"关闭",ink,updates::toggle);
         if(!updates.cached().isEmpty())option(release,"安装已下载更新",updates.cached(),accent,updates::install);
         hint("从 GitHub 获取版本信息，确认后在应用内下载。检查更新不会上传个人课表。");
         title("教务与隐私",null,null);LinearLayout prefs=surface();
+        if(!a.greetingName().isEmpty())option(prefs,"清除首页姓名","",ink,()->a.action(json("action","forgetName")));
+        option(prefs,"清除教务登录状态","",ink,()->{busy=true;a.action(json("action","forget"));});
+        option(prefs,"恢复默认上课时间","",ink,()->new AlertDialog.Builder(a).setTitle("恢复默认上课时间？")
+            .setMessage("清除冬令时和夏令时的自定义时间，保留切换日期。已写入的日历不会自动更新。")
+            .setNegativeButton("取消",null).setPositiveButton("恢复",(d,w)->{clocks=new JSONObject();save();say("已恢复默认上课时间");}).show());
         if(data!=null||archived!=null||a.hasCopy())option(prefs,"清除本机课表","",red,()->new AlertDialog.Builder(a)
             .setTitle("清除本机课表？").setMessage("将删除课表、勾选和单次课程修改。单独添加的提醒及已写入手机日历的日程会保留。")
             .setNegativeButton("取消",null).setPositiveButton("清除课表",(d,w)->{clearDraft();go(0);a.refreshHome();}).show());
-        if(!a.greetingName().isEmpty())option(prefs,"清除欢迎语姓名","",ink,()->a.action(json("action","forgetName")));
-        option(prefs,"清除教务网页登录状态","",ink,()->{busy=true;a.action(json("action","forget"));});
-        option(prefs,"恢复标准节次","",ink,()->new AlertDialog.Builder(a).setTitle("恢复标准节次？")
-            .setMessage("清除冬令时和夏令时的自定义时间，保留切换日期。已写入的日历不会自动更新。")
-            .setNegativeButton("取消",null).setPositiveButton("恢复",(d,w)->{clocks=new JSONObject();save();say("已恢复标准节次");}).show());
         hint("最近读取的课表、勾选和欢迎语姓名保存在本机。不会保存学号。清除本机课表不影响手机日历。\n\nAHNU-class "+updates.current+"  ·  BLIZZARD311  ·  非校方应用\n校园摄影  /  Blizzard311");
     }
     private String place(Schedule.Row r){
@@ -1167,15 +1252,22 @@ final class NativeScreen {
     private void lineItem(LinearLayout parent,String title,String subtitle,String marker,int tone,int fill,Runnable action){
         if(parent.getChildCount()>0)divide(parent);
         LinearLayout r=row();r.setPadding(0,dp(13),0,dp(13));r.setMinimumHeight(dp(62));
-        LinearLayout info=col();grow(r,info);info.addView(text(title,15,ink,true));space(info,5);
+        TextView heading=text(title,15,ink,true),badge=tag(marker,tone,fill);
+        LinearLayout info=col();grow(r,info);info.addView(heading);space(info,5);
         info.addView(text(subtitle,12,muted,false));
-        gap(r,6);r.addView(tag(marker,tone,fill));
+        int available=contentWidth()-dp(30+6+4+15)-badge.getPaddingLeft()-badge.getPaddingRight();
+        if(heading.getPaint().measureText(title)+badge.getPaint().measureText(marker)>available){
+            space(info,7);info.addView(badge,-2,-2);
+        }else{
+            gap(r,6);r.addView(badge);
+        }
         gap(r,4);r.addView(new Glyph(a,"next",subtext),dp(15),dp(15));
         tap(r,action);parent.addView(r);
     }
     private void addItem(){
-        String[] choices={Planner.MAKEUP,Planner.ROOM,Planner.MID,Planner.FINAL,Planner.NOTE};
+        String[] choices={Planner.MAKEUP,Planner.ROOM,Planner.MID,Planner.FINAL,Planner.NOTE,"系统闹钟"};
         new AlertDialog.Builder(a).setTitle("添加提醒").setItems(choices,(d,i)->{
+            if(i==choices.length-1){SystemAlarm.pick(a);return;}
             if(i==1){
                 List<AhnuCourseParser.Course> courses=new ArrayList<>();List<String> labels=new ArrayList<>();
                 if(catalog()!=null)for(AhnuCourseParser.Course c:catalog().courses)if(c.selectable()){
@@ -1272,49 +1364,62 @@ final class NativeScreen {
         new AlertDialog.Builder(a).setTitle(title)
             .setSingleChoiceItems(Alerts.MODES,Alerts.requestedMode(a,channel),(d,index)->{
                 boolean saved=Alerts.setMode(a,channel,index);
-                d.dismiss();redraw();
-                if(!saved){say("设置保存未完成，请重试");return;}
+                redraw();
+                if(!saved){d.dismiss();say("设置保存未完成，请重试");return;}
                 Alerts.ModeStatus status=Alerts.modeStatus(a,channel);
-                if(status.needsSettings())reminderSettingsNotice(channel,true);
-                else say("已保存："+status.choice()+(status.doNotDisturb&&index!=3?"；当前勿扰可能影响响铃或振动":""));
+                if(status.needsSettings()){d.dismiss();reminderSettingsNotice(channel,true);}
+                else say("已保存为「"+status.choice()+"」"+(status.doNotDisturb&&index!=3?"，当前勿扰可能影响响铃或振动":""));
             })
             .setPositiveButton("发送测试",(d,w)->testReminderMode(channel))
             .setNeutralButton("系统设置",(d,w)->a.openNotificationSettings(channel))
-            .setNegativeButton("取消",null).show();
+            .setNegativeButton("完成",null).show();
     }
-    private void reminderPage(){
-        long now=System.currentTimeMillis();
-        Alerts.channels(a);
-        boolean lessonEnabled=Alerts.enabled(a,Alerts.LESSON),manualEnabled=Alerts.enabled(a,Alerts.MANUAL);
-        boolean ring=Alerts.enabled(a,Alerts.WAKE),exact=Alerts.exact(a);
-        boolean wake=wakeRequested(),lesson=preferences.before>=0,manual=false;
-        for(Planner.Signal s:plan.notifications)if(s.at>now){
-            if(s.entry.row==null)manual=true;else lesson=true;
-        }
-        boolean noLesson=lesson&&!lessonEnabled,noManual=manual&&!manualEnabled,noWake=wake&&!ring;
-        boolean needsExact=!exact&&(wake||lesson||manual);
-        if(noLesson||noManual||noWake||needsExact){
-            LinearLayout access=surface();
-            if(noLesson)lineItem(access,"课程通知未开启","课程提醒暂不会送达","去开启",clay,apricot,()->a.openNotificationSettings(Alerts.LESSON));
-            if(noManual)lineItem(access,"手动提醒通知未开启","补课、考试及手动提醒暂不会送达","去开启",clay,apricot,()->a.openNotificationSettings(Alerts.MANUAL));
-            if(noWake)lineItem(access,"起床闹钟通知未开启","开启后才能接收和关闭响铃","去开启",clay,apricot,()->a.openNotificationSettings(Alerts.WAKE));
-            if(needsExact)lineItem(access,"闹钟和提醒权限",wake?"未开启，起床闹钟暂不响铃":"普通通知可能延后","去开启",clay,apricot,()->a.openPermission(true));
-            space(body,10);
-        }
-        LinearLayout course=surface();
-        lineItem(course,"课前提醒","教务课表中的每次课",PlanEditor.lead(preferences.before),sage,leaf,
-            ()->PlanEditor.choose(a,preferences.before,false,m->{
-                PlannerStore.before(a,m);redraw();if(m>=0)a.checkAlerts(false);
-            }));
-        Alerts.ModeStatus manualMode=Alerts.modeStatus(a,Alerts.MANUAL),lessonMode=Alerts.modeStatus(a,Alerts.LESSON);
-        lineItem(course,"手动提醒方式",manualMode.systemState(),"已选 "+manualMode.choice(),
-            manualMode.needsSettings()?clay:sage,manualMode.needsSettings()?apricot:leaf,()->reminderMode(Alerts.MANUAL));
-        lineItem(course,"课程提醒方式",lessonMode.systemState(),"已选 "+lessonMode.choice(),
-            lessonMode.needsSettings()?clay:sage,lessonMode.needsSettings()?apricot:leaf,()->reminderMode(Alerts.LESSON));
-        hint("手动提醒包括补课、考试和其他提醒。「已选」是保存的偏好；系统渠道状态可能不同，点提醒方式可进入对应系统设置或发送测试。真实声音和振动还受手机音量和勿扰模式影响。");
+    private String notificationHint(){
+        String normal="手动提醒包括补课、考试和其他提醒。选择方式后可直接发送测试通知。";
+        try{
+            int filter=a.getSystemService(NotificationManager.class).getCurrentInterruptionFilter();
+            if(filter==NotificationManager.INTERRUPTION_FILTER_NONE||filter==NotificationManager.INTERRUPTION_FILTER_ALARMS||
+                filter==NotificationManager.INTERRUPTION_FILTER_PRIORITY)
+                return "手机已开启勿扰，通知声音和振动可能受限。请核对勿扰设置后发送测试通知。";
+            android.media.AudioManager audio=a.getSystemService(android.media.AudioManager.class);
+            if(audio!=null&&(audio.getRingerMode()!=android.media.AudioManager.RINGER_MODE_NORMAL||
+                audio.getStreamVolume(android.media.AudioManager.STREAM_NOTIFICATION)==0))
+                return "手机处于静音或振动模式，或通知音量为零。请调整手机声音设置后发送测试通知。";
+        }catch(SecurityException ignored){}
+        return normal;
+    }
+    private void systemClockCard(){
+        LinearLayout clock=col();
+        GradientDrawable blue=shape(mainButton(),22);
+        blue.setColors(dark?new int[]{0xff253e68,0xff304e7d}:new int[]{0xff254a8a,0xff3969b8});
+        blue.setOrientation(GradientDrawable.Orientation.TL_BR);
+        clock.setBackground(blue);
+        clock.setPadding(dp(16),dp(6),dp(16),dp(15));
+        body.addView(clock,-1,-2);
+        LinearLayout heading=row();clock.addView(heading);
+        heading.addView(new Glyph(a,"alarm",WHITE),dp(23),dp(23));gap(heading,9);
+        grow(heading,fitTitle(text("手机时钟",17,WHITE,true)));
+        TextView open=button("打开时钟",14,0xffe6efff,0,()->SystemAlarm.open(a,clock));
+        open.setPadding(dp(8),0,dp(2),0);heading.addView(open);
+        AlarmManager.AlarmClockInfo next=SystemAlarm.next(a);
+        if(next!=null&&next.getTriggerTime()>shownAt){
+            ZonedDateTime at=Instant.ofEpochMilli(next.getTriggerTime()).atZone(ZoneId.systemDefault());
+            boolean own=next.getShowIntent()!=null&&a.getPackageName().equals(next.getShowIntent().getCreatorPackage());
+            LinearLayout details=row();
+            TextView clockTime=text(at.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm",Locale.CHINA)),30,WHITE,true);
+            details.addView(clockTime);gap(details,12);
+            grow(details,text((own?"应用下次响铃":"设备下次闹钟")+"\n"+SystemAlarm.day(at),12,0xffe6efff,false));
+            clock.addView(details);
+            nextRefresh=Math.min(nextRefresh,next.getTriggerTime());
+        }else clock.addView(text("自选时间，由手机时钟响铃。",13,0xffe6efff,false));
+        space(clock,12);
+        clock.addView(button("设系统闹钟",16,0xff244e91,WHITE,()->SystemAlarm.pick(a)),-1,-2);
+    }
+    private void wakeOptions(long now,boolean ring,boolean exact){
         boolean system=PlannerStore.systemClock(a);
-        title("起床闹钟",system?"打开时钟":WakeService.ringing?"关闭闹钟":"试听 5 秒",()->{
-            if(system){SystemAlarm.open(a);return;}
+        boolean chosen=PlannerStore.hasClockChoice(a);
+        if(system||!chosen)title("课表闹钟",null,null);
+        else title("课表闹钟",WakeService.ringing?"关闭闹钟":"试听 5 秒",()->{
             if(WakeService.ringing){a.stopService(new android.content.Intent(a,WakeService.class));redraw();return;}
             if(!Alerts.enabled(a,Alerts.WAKE)){a.checkAlerts(true);return;}
             a.startForegroundService(new android.content.Intent(a,WakeService.class).setAction(WakeService.SAMPLE));
@@ -1322,7 +1427,6 @@ final class NativeScreen {
             panel.postDelayed(this::permissionsChanged,5500);
         });
         LinearLayout wakes=surface();
-        boolean chosen=PlannerStore.hasClockChoice(a);
         option(wakes,"响铃方式",!chosen?"启用时选择":system?"系统时钟":"应用自动响铃",ink,()->chooseClock(null));
         for(int part=1;part<=2;part++){
             boolean am=part==1;
@@ -1333,7 +1437,7 @@ final class NativeScreen {
                 next=!system&&(!ring||!exact)?"未授权，暂不响铃":"暂无未来符合条件的课，请先导入课表或添加补课/考试";
                 if(system||ring&&exact){
                     target=nextWake(part,now);
-                    if(target!=null)next=(system?(PlannerStore.clockRequestWasSent(a,target.at)?"已发送创建请求 · 待核对 ":"建议 "):"下次 ")
+                    if(target!=null)next=(system?(PlannerStore.clockRequestWasSent(a,target.at)?"请在时钟里核对 ":"建议 "):"下次 ")
                         +stamp(target.at)+"  ·  "+target.entry.item.title;
                 }
             }
@@ -1341,12 +1445,43 @@ final class NativeScreen {
             if(system&&target!=null){
                 Planner.Signal s=target;
                 wakes.addView(systemClockAction(s.at,"在系统时钟设置",s.label()+" · "+s.entry.item.title,true),-1,-2);
+                space(wakes,12);
             }
         }
-        hint(!chosen?"首次开启请选择系统时钟或应用自动响铃。系统时钟需逐次确认，应用响铃会随课表自动调整。":
-            system?"按课表给出下次时间。选好起床时间后去手机时钟保存；「已发送」仍要核对是否已保存。应用自身不会响铃，改期或关闭请在时钟操作。":
-            (!PlannerStore.hasExplicitClockChoice(a)?"目前沿用旧版应用响铃；下次主动修改时请明确选择响铃方式。":"")+
-            "有课时由应用自动响铃，补课和考试也算。固定时间晚于首堂课时跳过。响铃最多 3 分钟，点通知关闭。");
+        hint(!chosen?"选择早起或午休时间，再选由手机时钟或应用响铃。":
+            system?"应用响铃已停用。建议时间需在手机时钟里逐次确认，改期或关闭也在时钟里操作。":
+            !PlannerStore.hasExplicitClockChoice(a)?"沿用旧版应用响铃。下次修改时，请选择由手机时钟或应用响铃。":
+            "应用会根据课表自动排期。若希望手机时钟响铃，请更改「响铃方式」。");
+    }
+    private void reminderPage(){
+        long now=System.currentTimeMillis();
+        Alerts.channels(a);
+        boolean lessonEnabled=Alerts.enabled(a,Alerts.LESSON),manualEnabled=Alerts.enabled(a,Alerts.MANUAL);
+        boolean ring=Alerts.enabled(a,Alerts.WAKE),exact=Alerts.exact(a);
+        systemClockCard();
+        wakeOptions(now,ring,exact);
+        boolean wake=wakeRequested(),lesson=preferences.before>=0,manual=false;
+        for(Planner.Signal s:plan.notifications)if(s.at>now){
+            if(s.entry.row==null)manual=true;else lesson=true;
+        }
+        boolean noLesson=lesson&&!lessonEnabled,noManual=manual&&!manualEnabled,noWake=wake&&!ring;
+        boolean needsExact=!exact&&(wake||lesson||manual);
+        if(noLesson||noManual||noWake||needsExact){
+            LinearLayout access=surface();
+            if(noWake)lineItem(access,"起床闹钟通知未开启","开启后才能接收和关闭响铃","去开启",clay,apricot,()->a.openNotificationSettings(Alerts.WAKE));
+            if(needsExact)lineItem(access,"闹钟和提醒权限",wake?"未开启，起床闹钟暂不响铃":"普通通知可能延后","去开启",clay,apricot,()->a.openPermission(true));
+            if(noLesson)lineItem(access,"课程通知未开启","课程提醒暂不会送达","去开启",clay,apricot,()->a.openNotificationSettings(Alerts.LESSON));
+            if(noManual)lineItem(access,"手动提醒通知未开启","补课、考试及手动提醒暂不会送达","去开启",clay,apricot,()->a.openNotificationSettings(Alerts.MANUAL));
+        }
+        title("普通通知",null,null);
+        LinearLayout course=surface();
+        modeRow(course,"手动提醒方式",Alerts.MANUAL);
+        lineItem(course,"课前提醒","教务课表中的每次课",PlanEditor.lead(preferences.before),sage,leaf,
+            ()->PlanEditor.choose(a,preferences.before,false,m->{
+                PlannerStore.before(a,m);redraw();if(m>=0)a.checkAlerts(false);
+            }));
+        modeRow(course,"课程提醒方式",Alerts.LESSON);
+        hint(notificationHint());
         List<Planner.Signal> upcoming=new ArrayList<>();
         for(Planner.Signal s:plan.notifications)if(s.at>now)upcoming.add(s);
         if(!upcoming.isEmpty()){
@@ -1369,14 +1504,17 @@ final class NativeScreen {
         manualList();
         hint("AHNU-class 使用北京时间。若已在手机日历设置提醒，可以只保留一处，避免重复通知。");
     }
+    private void modeRow(LinearLayout parent,String title,String channel){
+        Alerts.ModeStatus status=Alerts.modeStatus(a,channel);
+        lineItem(parent,title,status.systemState(),"已选 "+status.choice(),
+            status.needsSettings()?clay:sage,status.needsSettings()?apricot:leaf,()->reminderMode(channel));
+    }
     private TextView systemClockAction(long at,String directLabel,String alarmLabel,boolean wake){
         long now=System.currentTimeMillis();ZoneId zone=ZoneId.systemDefault();
         boolean direct=Planner.nextClockOccurrence(at,now,zone);
         String label=direct&&PlannerStore.clockRequestWasSent(a,at)?"核对或重试系统闹钟":directLabel;
         return button(SystemAlarm.actionCaption(at,now,zone,label),14,accent,soft,()->{
-            if(direct){
-                if(wake)SystemAlarm.confirmWake(a,at,alarmLabel);else SystemAlarm.confirm(a,at,alarmLabel);
-            }else SystemAlarm.openForManual(a,at);
+            if(wake)SystemAlarm.confirmWake(a,at,alarmLabel);else SystemAlarm.confirm(a,at,alarmLabel);
         });
     }
     private Planner.Signal nextWake(int part,long now){
@@ -1386,8 +1524,9 @@ final class NativeScreen {
     private void offerWake(Planner.Signal signal){
         if(signal==null){
             new AlertDialog.Builder(a).setTitle("还没有下一次上课时间")
-                .setMessage("先导入课表，或添加未来补课、考试，再按课表创建起床闹钟。也可以现在打开手机时钟手动设置。")
-                .setPositiveButton("打开时钟手动设置",(d,w)->SystemAlarm.open(a))
+                .setMessage("导入课表或添加未来的补课、考试后会给出建议时间。现在也可以自选一次性闹钟。")
+                .setPositiveButton("打开时钟",(d,w)->SystemAlarm.open(a,scroll))
+                .setNeutralButton("自选时间",(d,w)->SystemAlarm.pick(a))
                 .setNegativeButton("稍后",null).show();
             return;
         }
@@ -1395,7 +1534,7 @@ final class NativeScreen {
     }
     private void offerNativeWakes(){
         if("off".equals(preferences.morning)&&"off".equals(preferences.afternoon)){
-            say("已选系统时钟，请点早起或午休闹钟选择时间");return;
+            SystemAlarm.pick(a);return;
         }
         long now=System.currentTimeMillis();
         Planner.Signal morning=nextWake(1,now),afternoon=nextWake(2,now);
@@ -1414,8 +1553,8 @@ final class NativeScreen {
         new AlertDialog.Builder(a).setTitle("切回应用自动响铃？")
             .setMessage("手机时钟中的闹钟不会由 AHNU-class 删除。请先核对并关闭可能重复的系统闹钟，再开启应用自动响铃。")
             .setNegativeButton("取消",null)
-            .setNeutralButton("打开时钟核对",(d,w)->SystemAlarm.open(a))
-            .setPositiveButton("已核对，切换",(d,w)->{
+            .setNeutralButton("去核对",(d,w)->SystemAlarm.open(a,scroll))
+            .setPositiveButton("确认切换",(d,w)->{
                 PlannerStore.systemClock(a,false);
                 if(afterChoice!=null)afterChoice.run();
                 else{redraw();if(wakeRequested())a.checkAlerts(true);}

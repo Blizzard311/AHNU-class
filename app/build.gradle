@@ -6,8 +6,8 @@ android {
         applicationId "io.github.blizzard311.kexu.mobile"
         minSdk 28
         targetSdk 35
-        versionCode 13
-        versionName '0.6.5'
+        versionCode 14
+        versionName '0.6.6'
     }
     buildTypes { debug { applicationIdSuffix ".dev" } }
     testOptions {

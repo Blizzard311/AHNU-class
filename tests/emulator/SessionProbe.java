@@ -91,7 +91,7 @@ public final class SessionProbe extends Instrumentation {
             tap("教务登录");route(Portal.HOME);
             tap("关闭教务网页");
             tap("从教务系统导入");route(Portal.STUDENT);
-            tap("关闭教务网页");tap("设置");tap("清除教务网页登录状态");
+            tap("关闭教务网页");tap("设置");tap("清除教务登录状态");
             if(!await(()->dialog("清除")!=null))throw new AssertionError("clear dialogue");
             runOnMainSync(()->dialog("清除").performClick());
             if(!await(()->!prefs.getBoolean("studentHomeSeen",false)))throw new AssertionError("clear hint");

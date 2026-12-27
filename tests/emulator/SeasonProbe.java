@@ -107,12 +107,11 @@ public final class SeasonProbe extends Instrumentation {
         check(screen.checkSelfPermission(android.Manifest.permission.READ_CALENDAR)!=0,"revoke first");
         runOnMainSync(()->screen.ui.receive("collected",MainActivity.json("text",sample,"monday",monday.toString()),null));
         check(await(()->screen.ui.data!=null),"preview without permissions");
-        tap("日历与 ICS");tap("整学期");tap("写入日历 · 3");
+        tap("写入日历");tap("整学期");tap("写入 3 次课");
         check(await(()->confirm()!=null),"confirmation before permission request");
         runOnMainSync(()->confirm().performClick());
         check(declinePermissions(),"decline Android permission dialog");
         check(await(()->dialog("未授权日历")!=null),"denied, ICS available");
-        runOnMainSync(()->dialog("知道了").performClick());
         check(screen.checkSelfPermission(android.Manifest.permission.WRITE_CALENDAR)!=0,"write remains denied");
         java.util.concurrent.atomic.AtomicBoolean exporting=new java.util.concurrent.atomic.AtomicBoolean(false);
         ActivityMonitor monitor=new ActivityMonitor(){
@@ -122,10 +121,11 @@ public final class SeasonProbe extends Instrumentation {
                 return new ActivityResult(Activity.RESULT_CANCELED,null);
             }
         };
-        addMonitor(monitor);tap("导出 ICS");
+        addMonitor(monitor);
+        runOnMainSync(()->dialog("导出日历文件").performClick());
         check(await(exporting::get),"ICS request intercepted");
         waitForIdleSync();removeMonitor(monitor);
-        tap("写入日历 · 3");check(await(()->confirm()!=null),"retry after export cancellation");
+        tap("写入 3 次课");check(await(()->confirm()!=null),"retry after export cancellation");
         runOnMainSync(()->dialog("取消").performClick());
     }
     @Override public void onStart(){
@@ -148,50 +148,50 @@ public final class SeasonProbe extends Instrumentation {
             }
             check(await(()->find(screen.ui.panel,"冬令时")!=null||find(screen.ui.panel,"夏令时")!=null),"clock chip");
             waitForIdleSync();capture("home40.png");
-            runOnMainSync(()->((View)find(screen.ui.panel,"作息时间").getParent()).performClick());
+            tap("作息时间");
             check(await(()->find(screen.ui.panel,"2027-04-06")!=null && find(screen.ui.panel,"2026-10-26")!=null && imageLoaded(screen.ui.panel)),"rules");
             check(await(()->find(screen.ui.panel,"夏令时")!=null&&find(screen.ui.panel,"冬令时")!=null),"season names");
             waitForIdleSync();capture("bells40.png");
             runOnMainSync(()->{screen.ui.back();screen.ui.receive("collected",MainActivity.json("text",sample,"monday",monday.toString()),null);});
             check(await(()->screen.ui.data!=null && screen.ui.data.rows.size()==3),"parsed three");
-            tap("日历与 ICS");tap("整学期");
-            check(await(()->find(screen.ui.panel,"写入日历 · 3")!=null),"all term");
+            tap("写入日历");tap("整学期");
+            check(await(()->find(screen.ui.panel,"写入 3 次课")!=null),"all term");
             tap("选择课程");
-            check(await(()->find(screen.ui.panel,"全不选")!=null),"course selector");
-            tap("全不选");
-            check(await(()->find(screen.ui.panel,"写入日历 · 0")!=null&&!find(screen.ui.panel,"写入日历 · 0").isEnabled()),"prevent empty writes");
+            check(await(()->find(screen.ui.panel,"取消全选")!=null),"course selector");
+            tap("取消全选");
+            check(await(()->find(screen.ui.panel,"请先选课")!=null&&!find(screen.ui.panel,"请先选课").isEnabled()),"prevent empty writes");
             tap("全选");tap("选择课程");
             check(await(()->find(screen.ui.panel,"14:30")!=null && find(screen.ui.panel,"14:00")!=null),"season-specific preview");
             tap("时间与提醒");check(await(()->find(screen.ui.panel,"冬令时 · 第 6-8 节")!=null),"season editor");
             tap("时间与提醒");
-            tap("14:30");check(await(()->find(screen.ui.panel,"写入日历 · 2")!=null),"exclude one");
+            tap("14:30");check(await(()->find(screen.ui.panel,"写入 2 次课")!=null),"exclude one");
             runOnMainSync(()->screen.ui.setMonday(monday.plusWeeks(1)));
             check(await(()->screen.ui.data!=null && screen.ui.data.monday.equals(monday.plusWeeks(1))
-                && find(screen.ui.panel,"写入日历 · 2")!=null && find(screen.ui.panel,"14:30")==null),"rebase preserves skipped lesson");
+                && find(screen.ui.panel,"写入 2 次课")!=null && find(screen.ui.panel,"14:30")==null),"rebase preserves skipped lesson");
             runOnMainSync(()->screen.ui.setMonday(monday));
             check(await(()->screen.ui.data!=null && screen.ui.data.monday.equals(monday)
-                && find(screen.ui.panel,"写入日历 · 2")!=null && find(screen.ui.panel,"14:30")!=null),"rebase back");
+                && find(screen.ui.panel,"写入 2 次课")!=null && find(screen.ui.panel,"14:30")!=null),"rebase back");
             runOnMainSync(()->screen.ui.back());
-            check(await(()->find(screen.ui.panel,"日历与 ICS")!=null),"resume available");
+            check(await(()->find(screen.ui.panel,"写入日历")!=null),"resume available");
             runOnMainSync(()->screen.ui.receive("collected",MainActivity.json("text","无课表","monday","2027-02-22"),null));
             check(await(()->dialog("请检查后重试")!=null),"bad second import rejected");
             runOnMainSync(()->dialog("知道了").performClick());
             check(await(()->screen.ui.data!=null && screen.ui.data.monday.equals(monday)),"original data preserved");
-            tap("日历与 ICS");
-            check(await(()->find(screen.ui.panel,"写入日历 · 2")!=null),"skipped lesson still skipped");
+            tap("写入日历");
+            check(await(()->find(screen.ui.panel,"写入 2 次课")!=null),"skipped lesson still skipped");
             tap("选择课程");
-            check(await(()->find(screen.ui.panel,"重新勾选当前范围内的 1 次课")!=null),"restore available");
-            tap("重新勾选当前范围内的 1 次课");tap("选择课程");
-            check(await(()->find(screen.ui.panel,"写入日历 · 3")!=null),"select again");
+            check(await(()->find(screen.ui.panel,"重新选中 1 次课")!=null),"restore available");
+            tap("重新选中 1 次课");tap("选择课程");
+            check(await(()->find(screen.ui.panel,"写入 3 次课")!=null),"select again");
             waitForIdleSync();capture("review40.png");
             runOnMainSync(()->{
-                View submit=find(screen.ui.panel,"写入日历 · 3");submit.performClick();submit.performClick();
+                View submit=find(screen.ui.panel,"写入 3 次课");submit.performClick();submit.performClick();
             });
             check(await(()->confirm()!=null),"double tap");
             runOnMainSync(()->dialog("取消").performClick());
             check(await(()->confirm()==null),"one dialog only");
             check(db.owned(monday).isEmpty(),"no events on cancel");
-            tap("写入日历 · 3");
+            tap("写入 3 次课");
             check(await(()->confirm()!=null),"native calendar confirmation");
             runOnMainSync(()->confirm().performClick());
             check(await(()->dialog("新增 3 次")!=null),"calendar sync");
@@ -216,14 +216,14 @@ public final class SeasonProbe extends Instrumentation {
             }
             runOnMainSync(()->screen.ui.receive("collected",MainActivity.json("text",sample,"monday",monday.toString()),null));
             check(await(()->screen.ui.data!=null),"second preview");
-            tap("日历与 ICS");tap("整学期");tap("写入日历 · 3");
+            tap("写入日历");tap("整学期");tap("写入 3 次课");
             check(await(()->dialog("所选课次已是最新")!=null && dialog("未变 3 次")!=null),"no-op sync");
             runOnMainSync(()->dialog("完成").performClick());
             check(await(()->screen.ui.data==null),"close no-op draft");
             String moved=sample.replace("教学楼1502","教学楼1712");
             runOnMainSync(()->screen.ui.receive("collected",MainActivity.json("text",moved,"monday",monday.toString()),null));
             check(await(()->screen.ui.data!=null),"third preview");
-            tap("日历与 ICS");tap("整学期");tap("写入日历 · 3");
+            tap("写入日历");tap("整学期");tap("写入 3 次课");
             check(await(()->confirm()!=null && dialog("更新 3 次")!=null&&dialog("教学楼1712")!=null),"diff and room example");
             runOnMainSync(()->confirm().performClick());
             check(await(()->dialog("日历已更新")!=null),"room changes committed");
@@ -234,11 +234,11 @@ public final class SeasonProbe extends Instrumentation {
                 String shifted=moved.replace("16周 周一","16周 周二");
                 runOnMainSync(()->screen.ui.receive("collected",MainActivity.json("text",shifted,"monday",monday.toString()),null));
                 check(await(()->screen.ui.data!=null),"shifted lesson preview");
-                tap("日历与 ICS");tap("整学期");tap("写入日历 · 3");
+                tap("写入日历");tap("整学期");tap("写入 3 次课");
                 check(await(()->confirm()!=null && dialog("找不到 1 次")!=null&&dialog("2026-12-14  14:00")!=null),"old lesson date");
                 runOnMainSync(()->confirm().performClick());
-                check(await(()->dialog("查看旧课")!=null),"review action");
-                runOnMainSync(()->dialog("查看旧课").performClick());
+                check(await(()->dialog("查看旧课程")!=null),"review action");
+                runOnMainSync(()->dialog("查看旧课程").performClick());
                 check(await(()->find(screen.ui.panel,"12月14日  星期一")!=null&&find(screen.ui.panel,"教学楼1712")!=null),"jump to old day");
                 Map<String,Long> allNow=db.owned(monday);
                 check(allNow.size()==4 && allNow.entrySet().containsAll(stored.entrySet()),"old course retained");

@@ -3,6 +3,8 @@ package ahnu.timetable;
 import android.app.*;
 import android.provider.AlarmClock;
 import android.content.*;
+import android.content.pm.*;
+import android.provider.CalendarContract;
 import android.os.Looper;
 import android.view.View;
 import android.view.ViewGroup;
@@ -154,8 +156,8 @@ public class IntegrationProbeTest {
         try(ActivityController<MainActivity> ctrl=Robolectric.buildActivity(MainActivity.class).setup()){
             MainActivity a=ctrl.get();flush(a);
             View root=a.getWindow().getDecorView();
-            assertNotNull(find(root,"查看以前写入的日历"));
-            tap(root,"设置");assertNotNull(find(root,"查看已写入的课次"));tap(root,"返回");
+            assertNotNull(find(root,"查看日历里的课程"));
+            tap(root,"设置");assertNotNull(find(root,"查看已写入的课程"));tap(root,"返回");
             tap(root,"教务登录");
             ctrl.newIntent(new Intent(a,MainActivity.class).setAction(Alerts.DATE).putExtra("at",at));
             tap(root,"关闭教务网页");
@@ -175,7 +177,7 @@ public class IntegrationProbeTest {
             assertEquals("off",PlannerStore.settings(a).morning);
             tap(panel,"早起闹钟");select("提前 45 分钟");
             select("系统时钟 · 去时钟确认保存");
-            assertEquals("打开时钟手动设置",((AlertDialog)ShadowDialog.getLatestDialog()).getButton(DialogInterface.BUTTON_POSITIVE).getText().toString());
+            assertEquals("打开时钟",((AlertDialog)ShadowDialog.getLatestDialog()).getButton(DialogInterface.BUTTON_POSITIVE).getText().toString());
             answer(DialogInterface.BUTTON_NEGATIVE);flush(a);
             assertEquals("45",PlannerStore.settings(a).morning);
             assertTrue(PlannerStore.systemClock(a));
@@ -208,7 +210,7 @@ public class IntegrationProbeTest {
             select("系统时钟 · 去时钟确认保存");
             assertTrue(PlannerStore.systemClock(a));
             assertEquals("45",PlannerStore.settings(a).morning);
-            assertEquals("前往时钟创建",((AlertDialog)ShadowDialog.getLatestDialog()).getButton(DialogInterface.BUTTON_POSITIVE).getText().toString());
+            assertEquals("前往时钟",((AlertDialog)ShadowDialog.getLatestDialog()).getButton(DialogInterface.BUTTON_POSITIVE).getText().toString());
             answer(DialogInterface.BUTTON_NEGATIVE);flush(a);
             assertNull(shadowOf(a).getNextStartedActivity());
             assertFalse(PlannerStore.clockRequestWasSent(a,at));
@@ -230,7 +232,7 @@ public class IntegrationProbeTest {
             // A launch is not proof of saving. The student can check the Clock
             // and explicitly retry the same request if no correct alarm exists.
             tap(a.ui.panel,"早起闹钟");select("提前 45 分钟");
-            assertEquals("确认没有，重试创建",((AlertDialog)ShadowDialog.getLatestDialog()).getButton(DialogInterface.BUTTON_POSITIVE).getText().toString());
+            assertEquals("确认重试",((AlertDialog)ShadowDialog.getLatestDialog()).getButton(DialogInterface.BUTTON_POSITIVE).getText().toString());
             answer(DialogInterface.BUTTON_NEUTRAL);
             Intent open=shadowOf(a).getNextStartedActivity();
             assertNotNull(open);assertEquals(AlarmClock.ACTION_SHOW_ALARMS,open.getAction());
@@ -256,7 +258,7 @@ public class IntegrationProbeTest {
             long at=nextMorningAlarm(a,3);
             tap(a.ui.panel,"提醒与闹钟");tap(a.ui.panel,"早起闹钟");select("提前 45 分钟");
             select("系统时钟 · 去时钟确认保存");
-            assertEquals("打开时钟，手动选日期",((AlertDialog)ShadowDialog.getLatestDialog()).getButton(DialogInterface.BUTTON_POSITIVE).getText().toString());
+            assertEquals("手动设置",((AlertDialog)ShadowDialog.getLatestDialog()).getButton(DialogInterface.BUTTON_POSITIVE).getText().toString());
             answer(DialogInterface.BUTTON_POSITIVE);
             Intent open=shadowOf(a).getNextStartedActivity();
             assertNotNull(open);assertEquals(AlarmClock.ACTION_SHOW_ALARMS,open.getAction());
@@ -276,7 +278,7 @@ public class IntegrationProbeTest {
             select("系统时钟 · 去时钟确认保存");
             answer(DialogInterface.BUTTON_POSITIVE);
             AlertDialog failure=(AlertDialog)ShadowDialog.getLatestDialog();
-            assertEquals("切回应用响铃",failure.getButton(DialogInterface.BUTTON_NEUTRAL).getText().toString());
+            assertEquals("应用响铃",failure.getButton(DialogInterface.BUTTON_NEUTRAL).getText().toString());
             // Only the missing Clock handler is under test. Let Android's
             // unrelated permissions controller behave normally on explicit fallback.
             shadowOf(app).checkActivities(false);
@@ -324,7 +326,7 @@ public class IntegrationProbeTest {
             manager.createNotificationChannel(quiet);
             tap(a.ui.panel,"提醒与闹钟");tap(a.ui.panel,"手动提醒方式");select("仅响铃");
             assertNotNull(find(a.ui.panel,"已选 仅响铃"));
-            assertNotNull(find(a.ui.panel,"系统渠道：静音（低重要性）"));
+            assertNotNull(find(a.ui.panel,"手机设置 · 静音（提醒级别低）"));
             assertEquals(1,Alerts.requestedMode(a,Alerts.MANUAL));
             assertEquals(3,Alerts.actualMode(a,Alerts.MANUAL));
             assertEquals(0,Alerts.requestedMode(a,Alerts.LESSON));
@@ -336,7 +338,7 @@ public class IntegrationProbeTest {
             assertEquals(Alerts.MANUAL+"_mode_1",settings.getStringExtra(android.provider.Settings.EXTRA_CHANNEL_ID));
             ctrl.pause().resume();flush(a);
             assertNotNull(find(a.ui.panel,"已选 仅响铃"));
-            assertNotNull(find(a.ui.panel,"系统渠道：静音（低重要性）"));
+            assertNotNull(find(a.ui.panel,"手机设置 · 静音（提醒级别低）"));
             tap(a.ui.panel,"手动提醒方式");
             AlertDialog choice=(AlertDialog)ShadowDialog.getLatestDialog();
             assertEquals(1,choice.getListView().getCheckedItemPosition());
@@ -364,7 +366,7 @@ public class IntegrationProbeTest {
             tap(a.ui.panel,"提醒与闹钟");tap(a.ui.panel,"手动提醒方式");select("仅振动");
             assertEquals(2,Alerts.requestedMode(a,Alerts.MANUAL));
             assertNotNull(find(a.ui.panel,"已选 仅振动"));
-            assertNotNull(find(a.ui.panel,"系统渠道：应用通知未开启"));
+            assertNotNull(find(a.ui.panel,"手机设置 · 应用通知未开启"));
             answer(DialogInterface.BUTTON_POSITIVE);
             Intent appSettings=shadowOf(a).getNextStartedActivity();
             assertNotNull(appSettings);
@@ -410,6 +412,126 @@ public class IntegrationProbeTest {
             answer(DialogInterface.BUTTON_NEGATIVE);
             flush(a);
             assertEquals("英语",PlannerStore.read(a).entries.get(0).item.title);
+        }
+    }
+    private static void registerOnly(Application app,Intent intent){
+        ResolveInfo handler=new ResolveInfo();
+        handler.isDefault=true;
+        handler.activityInfo=new ActivityInfo();
+        handler.activityInfo.applicationInfo=new ApplicationInfo();
+        handler.activityInfo.packageName="test.phone";
+        handler.activityInfo.name="test.phone.Handler";
+        handler.activityInfo.enabled=handler.activityInfo.exported=true;
+        shadowOf(app.getPackageManager()).addResolveInfoForIntent(intent,handler);
+    }
+    private void mimeOnlyCalendar(String action)throws Exception{
+        Application app=RuntimeEnvironment.getApplication();
+        String mime="vnd.android.cursor.item/event";
+        registerOnly(app,new Intent(action).setType(mime));
+        shadowOf(app).checkActivities(true);
+        long at=(System.currentTimeMillis()/60000+60)*60000;
+        PlannerStore.save(app,new Planner.Edit("manual:one",Planner.FINAL,"英语","201","私人备注",at,at+3600000,15));
+        try(ActivityController<MainActivity> ctrl=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity a=ctrl.get();flush(a);
+            a.addToCalendar(PlannerStore.read(a).byKey.get("manual:one"));
+            answer(DialogInterface.BUTTON_NEUTRAL);
+            answer(DialogInterface.BUTTON_POSITIVE);
+            Intent editor=shadowOf(a).getNextStartedActivity();
+            assertNotNull(editor);
+            assertEquals(action,editor.getAction());assertEquals(mime,editor.getType());
+            assertNull(editor.getData());
+            assertEquals("期末考试 · 英语",editor.getStringExtra(CalendarContract.Events.TITLE));
+            assertEquals("201",editor.getStringExtra(CalendarContract.Events.EVENT_LOCATION));
+            assertEquals("",editor.getStringExtra(CalendarContract.Events.DESCRIPTION));
+            assertEquals(at,editor.getLongExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME,0));
+            assertEquals(at+3600000,editor.getLongExtra(CalendarContract.EXTRA_EVENT_END_TIME,0));
+            assertNull(shadowOf(a).getNextStartedActivity());
+        }finally{shadowOf(app).checkActivities(false);}
+    }
+    @Test public void calendarWithOnlyTypedInsertGetsOneEvent()throws Exception{mimeOnlyCalendar(Intent.ACTION_INSERT);}
+    @Test public void calendarWithOnlyTypedEditGetsOneEvent()throws Exception{mimeOnlyCalendar(Intent.ACTION_EDIT);}
+    @Test public void calendarAndNotificationSettingsHaveSafeFallbacks()throws Exception{
+        Application app=RuntimeEnvironment.getApplication();
+        registerOnly(app,new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CALENDAR));
+        registerOnly(app,new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            android.net.Uri.parse("package:"+app.getPackageName())));
+        shadowOf(app).checkActivities(true);
+        try(ActivityController<MainActivity> ctrl=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity a=ctrl.get();flush(a);
+            a.action(MainActivity.json("action","calendar","time",System.currentTimeMillis()));
+            Intent calendar=shadowOf(a).getNextStartedActivity();
+            assertNotNull(calendar);assertTrue(calendar.hasCategory(Intent.CATEGORY_APP_CALENDAR));
+            assertNull(calendar.getExtras());
+            a.openNotificationSettings(Alerts.MANUAL);
+            Intent settings=shadowOf(a).getNextStartedActivity();
+            assertNotNull(settings);
+            assertEquals(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,settings.getAction());
+            assertEquals("package:"+app.getPackageName(),settings.getDataString());
+            assertNull(shadowOf(a).getNextStartedActivity());
+        }finally{shadowOf(app).checkActivities(false);}
+    }
+    @Test public void pastTermCanBeSelectedWithoutRequestingCalendarAccess()throws Exception{
+        LocalDate monday=Agenda.monday(LocalDate.now(Schedule.CHINA)).minusWeeks(7);
+        try(ActivityController<MainActivity> ctrl=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity a=ctrl.get();flush(a);read(a,COURSES,monday);
+            View panel=a.ui.panel;
+            tap(panel,"写入日历");
+            assertFalse(find(panel,"暂无课程").isEnabled());
+            assertFalse(find(panel,"导出日历文件").isEnabled());
+            tap(panel,"查看整学期");
+            assertTrue(find(panel,"写入 2 次课").isEnabled());
+            tap(panel,"选择课程");tap(panel,"取消全选");
+            assertFalse(find(panel,"请先选课").isEnabled());
+            tap(panel,"全选");tap(panel,"返回");tap(panel,"写入日历");
+            assertTrue(find(panel,"写入 2 次课").isEnabled());
+            tap(panel,"剩余课程");
+            assertNotNull(find(panel,"查看整学期"));
+            assertNull(shadowOf(a).getLastRequestedPermission());
+        }
+    }
+    @Test public void calendarSelectionSurvivesCancellationAndPermissionDenial()throws Exception{
+        Application app=RuntimeEnvironment.getApplication();
+        shadowOf(app).denyPermissions(android.Manifest.permission.READ_CALENDAR,android.Manifest.permission.WRITE_CALENDAR);
+        LocalDate monday=Agenda.monday(LocalDate.now(Schedule.CHINA)).plusWeeks(1);
+        try(ActivityController<MainActivity> ctrl=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity a=ctrl.get();flush(a);read(a,COURSES,monday);
+            View panel=a.ui.panel;
+            tap(panel,"写入日历");
+            assertNull(shadowOf(a).getLastRequestedPermission());
+            assertNotNull(find(panel,"写入 2 次课"));
+            tap(panel,"英语");tap(panel,"经济学");
+            assertFalse(find(panel,"请先选课").isEnabled());
+            assertFalse(find(panel,"导出日历文件").isEnabled());
+            tap(panel,"选中这 2 次课");
+            tap(panel,"英语");
+            tap(panel,"写入 1 次课");
+            if(!BellSchedule.suggested(monday).published())answer(DialogInterface.BUTTON_POSITIVE);
+            Dialog review=ShadowDialog.getLatestDialog();
+            assertTrue(review.isShowing());
+            assertNull(shadowOf(a).getLastRequestedPermission());
+            tap(review.getWindow().getDecorView(),"取消");
+            assertNotNull(find(panel,"写入 1 次课"));
+            tap(panel,"写入 1 次课");
+            tap(ShadowDialog.getLatestDialog().getWindow().getDecorView(),"写入日历");
+            assertNotNull(shadowOf(a).getLastRequestedPermission());
+            a.onRequestPermissionsResult(52,new String[0],new int[0]);
+            tap(ShadowDialog.getLatestDialog().getWindow().getDecorView(),"导出日历文件");
+            Intent picker=shadowOf(a).getNextStartedActivity();
+            assertEquals(Intent.ACTION_CREATE_DOCUMENT,picker.getAction());
+            assertEquals("text/calendar",picker.getType());
+            android.os.Bundle state=new android.os.Bundle();
+            a.onSaveInstanceState(state);
+            PendingIcs drafts=new PendingIcs(new java.io.File(a.getNoBackupFilesDir(),"ics-exports"));
+            String file=new String(drafts.read(state.getString("pendingIcsToken")),java.nio.charset.StandardCharsets.UTF_8);
+            assertTrue(file.contains("SUMMARY:经济学"));
+            assertFalse(file.contains("英语"));
+            assertEquals(file.indexOf("BEGIN:VEVENT"),file.lastIndexOf("BEGIN:VEVENT"));
+            a.onActivityResult(51,Activity.RESULT_CANCELED,null);
+            assertTrue(find(panel,"写入 1 次课").isEnabled());
+            assertTrue(find(panel,"导出日历文件").isEnabled());
+            tap(panel,"写入 1 次课");
+            assertTrue(ShadowDialog.getLatestDialog().isShowing());
+            tap(ShadowDialog.getLatestDialog().getWindow().getDecorView(),"取消");
         }
     }
     @Test public void deniedManualWriteStillOffersSingleIcsWithoutPrivateNotes()throws Exception{
